@@ -7,6 +7,7 @@
 [project]
 name = "MyProject"               # display name
 namespace = "myproject"           # Compose prefix (per-run <namespace>-test-<runid> for tests, <namespace>-dev for dev; exported as LEEDEVKIT_TEST_PROJECT)
+# network = "myproject-net"      # Optional dev network name; defaults to <namespace>-net
 languages = ["rust", "typescript"] # Go projects use ["go"] or ["go", "typescript"]
 
 # Container selection is explicit. This config declares commands only; runtime

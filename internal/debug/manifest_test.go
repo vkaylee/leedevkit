@@ -52,6 +52,28 @@ enabled = false
 	}
 }
 
+func TestLoadCarriesProjectNetworkOptions(t *testing.T) {
+	root, manifest := writeManifest(t, `[debug]
+manifest_version = 1
+
+[debug.environments.fixture]
+compose_project = "fixture-project"
+compose_files = ["compose.yml"]
+approved_networks = []
+
+[debug.environments.fixture.services.api]
+internal_host = "api"
+internal_port = 8080
+`)
+	environment, err := Load(manifest, "fixture", Options{ProjectRoot: root, ProjectNetwork: "leedevkit-dev", ProjectOwner: "owner-hash", DevComposeProject: "fixture-project"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if environment.ProjectNetwork != "leedevkit-dev" || environment.ProjectOwner != "owner-hash" || environment.DevComposeProject != "fixture-project" {
+		t.Fatalf("project network options lost: %#v", environment)
+	}
+}
+
 func TestLoadRejectsProductionAndUnsafeHost(t *testing.T) {
 	root, manifest := writeManifest(t, `[debug]
 manifest_version = 1

@@ -76,6 +76,7 @@ type playwrightRuntimeConfig struct {
 	AllowedOrigins     string
 	LoginURL           string
 	Network            string
+	NetworkDerived     bool
 	Image              string
 	Instructions       string
 	StartupTimeout     time.Duration
@@ -250,6 +251,14 @@ func resolvePlaywrightMCPRuntime(root string, projectConfig config.Project, opts
 	}
 	if result.BuildOnly {
 		return result, nil
+	}
+	if result.Network == "" {
+		var err error
+		result.Network, err = config.ResolveProjectNetwork(projectConfig, root)
+		if err != nil {
+			return result, err
+		}
+		result.NetworkDerived = true
 	}
 
 	endpoint := firstNonEmpty(opts.Endpoint, env["PLAYWRIGHT_MCP_ENDPOINT"], cfg.Endpoint)
@@ -505,6 +514,12 @@ func runPlaywrightMCPWithRunner(args []string, stdin io.Reader, stdout, stderr i
 		}
 	}
 
+	if rtCfg.NetworkDerived {
+		if _, err := ensureProjectNetwork(ctx, providerConfig, projectConfig, root, os.Environ(), runner); err != nil {
+			fmt.Fprintf(stderr, "project network unavailable: %v\n", err)
+			return 1
+		}
+	}
 	containerName := newPlaywrightContainerName()
 	runArgs := buildPlaywrightContainerArgs(cli, containerName, rtCfg)
 	cleanup := func() {

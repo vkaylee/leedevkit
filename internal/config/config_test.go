@@ -7,6 +7,39 @@ import (
 	"testing"
 )
 
+func TestResolveProjectNetworkUsesNamespaceAndRootOwnership(t *testing.T) {
+	project := Project{Namespace: "shop"}
+	root := t.TempDir()
+	name, err := ResolveProjectNetwork(project, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name != "shop-net" || name != mustProjectNetwork(t, project, root) {
+		t.Fatalf("network name = %q", name)
+	}
+	if ProjectNetworkOwner(project, root) == "" || ProjectNetworkOwner(project, root) == ProjectNetworkOwner(project, t.TempDir()) {
+		t.Fatal("owner must be root-bound")
+	}
+	if got, err := ResolveProjectNetwork(Project{}, root); err != nil || got == "" {
+		t.Fatalf("empty namespace should still resolve by root: %q, %v", got, err)
+	}
+	if got, err := ResolveProjectNetwork(Project{Network: "custom-net"}, root); err != nil || got != "custom-net" {
+		t.Fatalf("custom network = %q, err = %v", got, err)
+	}
+	if _, err := ResolveProjectNetwork(Project{}, " "); err == nil {
+		t.Fatal("empty root accepted")
+	}
+}
+
+func mustProjectNetwork(t *testing.T, project Project, root string) string {
+	t.Helper()
+	name, err := ResolveProjectNetwork(project, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return name
+}
+
 func TestLoadProjectReadsServicesTargetsAndTestSettings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "leedevkit.toml")
 	content := `[services.go]

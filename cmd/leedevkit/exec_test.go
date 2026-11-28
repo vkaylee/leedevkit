@@ -45,7 +45,7 @@ provider = "fixture"
 [container.providers.fixture]
 cli = [%q]
 compose = [%q]
-capabilities = ["compose", "config", "up", "down", "ps", "exec"]
+capabilities = ["compose", "config", "up", "down", "ps", "exec", "network"]
 [services.apiserver]
 lang = "go"
 workdir = "apiserver"
@@ -183,6 +183,9 @@ lint-web = ["bun_init", "webdashboard"]
 			func(_ context.Context, req process.Request) process.Result {
 				joined := strings.Join(req.Args, " ")
 				calls = append(calls, joined)
+				if strings.Contains(joined, " config --format json") {
+					return process.Result{Stdout: []byte(`{"services":{"apiserver":{"network_mode":"none"}}}`)}
+				}
 				if strings.Contains(joined, " ps --format json") {
 					psCalls++
 					if psCalls == 1 {

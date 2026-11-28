@@ -319,7 +319,7 @@ func runDevMigrateContext(ctx context.Context, args []string, providerCfg provid
 	}
 	project := devProjectName(environMap(rawEnv), projectCfg)
 	files := devComposeFiles(root)
-	childEnv := withDevProjectEnv(rawEnv, root, project, projectCfg.Namespace)
+	childEnv := withDevProjectEnv(rawEnv, root, project, projectCfg.Namespace, projectCfg.Network)
 
 	if len(projectCfg.DevMigrate.Command) > 0 || len(projectCfg.DevMigrate.StatusCommand) > 0 {
 		return runCustomDevMigrate(ctx, opts, providerCfg, projectCfg, root, project, files, childEnv, stdout, stderr, runner)

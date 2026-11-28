@@ -27,21 +27,30 @@ type Service struct {
 }
 
 type Environment struct {
-	Name           string
-	ComposeProject string
-	ComposeFiles   []string
-	Profiles       []string
-	Networks       []string
-	Services       map[string]Service
-	Database       map[string]any
-	Redaction      []string
-	SensitiveCols  []string
-	Limits         map[string]int
-	ProjectRoot    string
-	SourcePath     string
+	Name              string
+	ComposeProject    string
+	ProjectNetwork    string
+	ProjectOwner      string
+	DevComposeProject string
+	AssetRoot         string
+	ComposeFiles      []string
+	Profiles          []string
+	Networks          []string
+	Services          map[string]Service
+	Database          map[string]any
+	Redaction         []string
+	SensitiveCols     []string
+	Limits            map[string]int
+	ProjectRoot       string
+	SourcePath        string
 }
 
-type Options struct{ ProjectRoot string }
+type Options struct {
+	ProjectRoot       string
+	ProjectNetwork    string
+	ProjectOwner      string
+	DevComposeProject string
+}
 
 var safeID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$`)
 
@@ -121,7 +130,7 @@ func Load(path, name string, options Options) (Environment, error) {
 			return result, ManifestError{"redaction pattern is invalid"}
 		}
 	}
-	return Environment{Name: name, ComposeProject: cfg.ComposeProject, ComposeFiles: cfg.ComposeFiles, Profiles: cfg.Profiles, Networks: cfg.ApprovedNetworks, Services: services, Database: cfg.Database, Redaction: cfg.Redaction.Patterns, SensitiveCols: cfg.Redaction.SensitiveColumns, Limits: map[string]int{"request_timeout_ms": 5000, "max_bytes": 65536, "max_log_lines": 200}, ProjectRoot: root, SourcePath: path}, nil
+	return Environment{Name: name, ComposeProject: cfg.ComposeProject, ProjectNetwork: options.ProjectNetwork, ProjectOwner: options.ProjectOwner, DevComposeProject: options.DevComposeProject, ComposeFiles: cfg.ComposeFiles, Profiles: cfg.Profiles, Networks: cfg.ApprovedNetworks, Services: services, Database: cfg.Database, Redaction: cfg.Redaction.Patterns, SensitiveCols: cfg.Redaction.SensitiveColumns, Limits: map[string]int{"request_timeout_ms": 5000, "max_bytes": 65536, "max_log_lines": 200}, ProjectRoot: root, SourcePath: path}, nil
 }
 
 func (e Environment) Metadata() map[string]any {

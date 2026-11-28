@@ -16,6 +16,11 @@ func TestProcessComposeRunnersPreserveOutputAndErrors(t *testing.T) {
 	if stdout.String() != "stdout" || stderr.String() != "stderr" {
 		t.Fatalf("stdout=%q stderr=%q", stdout.String(), stderr.String())
 	}
+	stdout.Reset()
+	inputRun := ProcessComposeRunner(&stdout, &stderr, strings.NewReader("ping\n"))
+	if err := inputRun(context.Background(), []string{"sh", "-c", "read -r value; printf %s \"$value\""}); err != nil || stdout.String() != "ping" {
+		t.Fatalf("stdin output=%q error=%v", stdout.String(), err)
+	}
 	if err := run(context.Background(), []string{"sh", "-c", "exit 7"}); err == nil {
 		t.Fatal("failing command accepted")
 	}

@@ -2,6 +2,7 @@ package debug
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -72,8 +73,114 @@ func TestComposeConfigValidationRequiresApprovedNetworkAndService(t *testing.T) 
 	}
 }
 
+func TestComposeApprovedNetworksCanKeepExistingServiceContract(t *testing.T) {
+	environment := Environment{Networks: []string{"backend"}}
+	config := map[string]any{"services": map[string]any{"api": map[string]any{}}, "networks": map[string]any{"backend": map[string]any{}}}
+	if err := ValidateComposeConfig(config, environment); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProjectNetworkRequiresSelectedDevComposeAndOwnedService(t *testing.T) {
+	base := Environment{
+		Name: "fixture", ComposeProject: "fixture-dev", DevComposeProject: "fixture-dev",
+		ProjectNetwork: "leedevkit-dev", ProjectOwner: "owner-hash",
+		Services: map[string]Service{"api": {ID: "api", Host: "api"}},
+	}
+	good := map[string]any{
+		"services": map[string]any{"api": map[string]any{"networks": map[string]any{"dev": map[string]any{}}}},
+		"networks": map[string]any{"dev": map[string]any{"name": "leedevkit-dev"}},
+	}
+	if err := ValidateComposeConfig(good, base); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(*Environment, map[string]any)
+	}{
+		{"different compose project", func(e *Environment, _ map[string]any) { e.ComposeProject = "fixture-test" }},
+		{"service unattached", func(_ *Environment, c map[string]any) { c["services"] = map[string]any{"api": map[string]any{}} }},
+		{"service missing", func(_ *Environment, c map[string]any) { c["services"] = map[string]any{"other": map[string]any{}} }},
+		{"network absent", func(_ *Environment, c map[string]any) { c["networks"] = map[string]any{} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			environment := base
+			config := map[string]any{"services": map[string]any{"api": map[string]any{"networks": map[string]any{"dev": map[string]any{}}}}, "networks": map[string]any{"dev": map[string]any{"name": "leedevkit-dev"}}}
+			tc.edit(&environment, config)
+			if err := ValidateComposeConfig(config, environment); err == nil {
+				t.Fatal("unsafe project network config accepted")
+			}
+		})
+	}
+}
+
+func TestProjectNetworkOverrideAddsExternalNetworkToApprovedServices(t *testing.T) {
+	environment := Environment{ComposeProject: "fixture-dev", DevComposeProject: "fixture-dev", ProjectNetwork: "leedevkit-dev", ProjectOwner: "owner", Services: map[string]Service{"api": {ID: "api", Host: "api"}}}
+	base := map[string]any{"services": map[string]any{"api": map[string]any{}, "worker": map[string]any{}}, "networks": map[string]any{"default": map[string]any{}}}
+	path, err := WriteProjectNetworkComposeOverride(base, environment, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var override map[string]any
+	if err := json.Unmarshal(data, &override); err != nil {
+		t.Fatal(err)
+	}
+	services := override["services"].(map[string]any)
+	if len(services) != 1 || services["api"] == nil || services["worker"] != nil {
+		t.Fatalf("override services = %#v", services)
+	}
+	networks := override["networks"].(map[string]any)
+	if networks["leedevkit_project_network"].(map[string]any)["name"] != "leedevkit-dev" {
+		t.Fatalf("override networks = %#v", networks)
+	}
+}
+
+func TestProjectNetworkRejectsUnapprovedAttachedContainers(t *testing.T) {
+	environment := Environment{
+		DevComposeProject: "fixture-dev",
+		Services:          map[string]Service{"api": {ID: "api", Host: "api", Aliases: []string{"api-alt"}}},
+	}
+	network := []byte(`[{"Name":"leedevkit-dev","Containers":{"id-api":{},"id-other":{}}}]`)
+	containers := []byte(`[{"Id":"id-api","Config":{"Labels":{"com.docker.compose.project":"fixture-dev","com.docker.compose.service":"api"}}},{"Id":"id-other","Config":{"Labels":{"com.docker.compose.project":"other","com.docker.compose.service":"db"}}}]`)
+	serviceIDs := []byte(`["id-api"]`)
+	if err := ValidateProjectNetworkContainers(network, containers, serviceIDs, environment); err == nil {
+		t.Fatal("network container from another project accepted")
+	}
+	containers = []byte(`[{"Id":"id-api","Config":{"Labels":{"com.docker.compose.project":"fixture-dev"}}},{"Id":"id-other","Config":{"Labels":{"com.docker.compose.project":"fixture-dev"}}}]`)
+	if err := ValidateProjectNetworkContainers(network, containers, serviceIDs, environment); err != nil {
+		t.Fatalf("other service in same project rejected: %v", err)
+	}
+	network = []byte(`[{"Name":"leedevkit-dev","Containers":{"id-api":{}}}]`)
+	containers = []byte(`[{"Id":"id-api","Config":{"Labels":{"com.docker.compose.project":"fixture-dev","com.docker.compose.service":"api"}}}]`)
+	serviceIDs = []byte(`["id-api"]`)
+	if err := ValidateProjectNetworkContainers(network, containers, serviceIDs, environment); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProjectNetworkOwnerRequiresExactLabel(t *testing.T) {
+	for _, data := range []string{
+		`[]`,
+		`[{"Labels":{"com.docker.compose.project":"fixture-dev"}}]`,
+		`[{"Labels":{"leedevkit.project":"other"}}]`,
+		`[{"Labels":{"leedevkit.project":"owner-hash"}},{"Labels":{"leedevkit.project":"owner-hash"}}]`,
+	} {
+		if err := ValidateProjectNetworkOwner([]byte(data), "owner-hash"); err == nil {
+			t.Fatalf("invalid owner accepted: %s", data)
+		}
+	}
+	if err := ValidateProjectNetworkOwner([]byte(`[{"Labels":{"leedevkit.project":"owner-hash"}}]`), "owner-hash"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestLaunchRunsValidationBeforeDebugRun(t *testing.T) {
-	environment := Environment{Name: "fixture", ComposeProject: "fixture-project", ComposeFiles: []string{"compose.yml"}, Profiles: []string{"debug"}, Networks: []string{"backend"}, ProjectRoot: "/repo", SourcePath: "/repo/leedevkit.toml", Services: map[string]Service{"api": {ID: "api", Host: "api", Aliases: []string{"api"}}}}
+	root, manifest := writeManifest(t, "debug = {}\n")
+	environment := Environment{Name: "fixture", ComposeProject: "fixture-project", ComposeFiles: []string{"compose.yml"}, Profiles: []string{"debug"}, Networks: []string{"backend"}, ProjectRoot: root, SourcePath: manifest, Services: map[string]Service{"api": {ID: "api", Host: "api", Aliases: []string{"api"}}}}
 	calls := [][]string{}
 	runner := func(_ context.Context, args []string) error {
 		calls = append(calls, args)
@@ -96,8 +203,16 @@ func TestLaunchRunsValidationBeforeDebugRunRejectsOwnerMismatch(t *testing.T) {
 	}
 }
 
+func TestLaunchRejectsProjectNetworkWithoutValidation(t *testing.T) {
+	environment := Environment{ProjectNetwork: "leedevkit-dev"}
+	if err := Launch(context.Background(), environment, []string{"compose"}, func(context.Context, []string) error { return nil }); err == nil {
+		t.Fatal("unvalidated project network accepted")
+	}
+}
+
 func TestLaunchRunsComposeAndCleansOwnedService(t *testing.T) {
-	environment := Environment{Name: "fixture", ComposeProject: "fixture-project", ComposeFiles: []string{"compose.yml"}, Profiles: []string{"debug"}, ProjectRoot: "/repo", SourcePath: "/repo/leedevkit.toml"}
+	root, manifest := writeManifest(t, "debug = {}\n")
+	environment := Environment{Name: "fixture", ComposeProject: "fixture-project", ComposeFiles: []string{"compose.yml"}, Profiles: []string{"debug"}, ProjectRoot: root, SourcePath: manifest}
 	calls := [][]string{}
 	result := Launch(context.Background(), environment, []string{"compose"}, func(_ context.Context, args []string) error {
 		calls = append(calls, args)

@@ -20,6 +20,14 @@ func WriteOverride(environment Environment, networks []string, directory, image 
 		return "", fmt.Errorf("manifest must stay inside project root")
 	}
 	mounts = append(mounts, manifest+":/workspace/"+filepath.ToSlash(relative(environment.ProjectRoot, manifest))+":ro")
+	for _, source := range environment.ComposeFiles {
+		path := filepath.Clean(filepath.Join(environment.ProjectRoot, source))
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() || !inside(environment.ProjectRoot, path) {
+			return "", fmt.Errorf("approved compose file unavailable: %s", source)
+		}
+		mounts = append(mounts, path+":/workspace/"+filepath.ToSlash(relative(environment.ProjectRoot, path))+":ro")
+	}
 	for _, service := range environment.Services {
 		for _, source := range service.LogFiles {
 			path := filepath.Clean(filepath.Join(environment.ProjectRoot, source))
@@ -37,10 +45,14 @@ func WriteOverride(environment Environment, networks []string, directory, image 
 		networkKeys = append(networkKeys, key)
 		networkMap[key] = map[string]any{"external": true, "name": network}
 	}
+	assetRoot := environment.AssetRoot
+	if assetRoot == "" {
+		assetRoot = environment.ProjectRoot
+	}
 	document := map[string]any{
 		"services": map[string]any{"leedevkit-debug": map[string]any{
 			"image":        image,
-			"build":        map[string]any{"context": environment.ProjectRoot, "dockerfile": "container/debug/Dockerfile"},
+			"build":        map[string]any{"context": assetRoot, "dockerfile": "container/debug/Dockerfile"},
 			"read_only":    true,
 			"user":         "65532:65532",
 			"cap_drop":     []string{"ALL"},

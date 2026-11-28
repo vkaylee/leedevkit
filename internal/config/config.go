@@ -1,6 +1,8 @@
 package config
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/url"
@@ -48,6 +50,40 @@ type PlaywrightMCP struct {
 	RequestTimeout     int      `toml:"request_timeout"`
 	SessionIdleTimeout int      `toml:"session_idle_timeout"`
 	ExtraArgs          []string `toml:"extra_args"`
+}
+
+// ResolveProjectNetwork returns a deterministic network name isolated by project and root.
+func ResolveProjectNetwork(project Project, root string) (string, error) {
+	projectName := strings.TrimSpace(project.Namespace)
+	if strings.TrimSpace(root) == "" {
+		return "", errors.New("project root is required to resolve project network")
+	}
+	canonicalRoot, err := filepath.Abs(filepath.Clean(root))
+	if err != nil {
+		return "", fmt.Errorf("resolve project root: %w", err)
+	}
+	owner := projectNetworkOwner(projectName, canonicalRoot)
+	if project.Network != "" {
+		return project.Network, nil
+	}
+	if projectName != "" {
+		return projectName + "-net", nil
+	}
+	return "leedevkit-" + owner[:12] + "-net", nil
+}
+
+// ProjectNetworkOwner returns a stable owner identifier for project and absolute root.
+func ProjectNetworkOwner(project Project, root string) string {
+	canonicalRoot, err := filepath.Abs(filepath.Clean(root))
+	if err != nil || strings.TrimSpace(root) == "" {
+		return ""
+	}
+	return projectNetworkOwner(strings.TrimSpace(project.Namespace), canonicalRoot)
+}
+
+func projectNetworkOwner(project, root string) string {
+	sum := sha256.Sum256([]byte(project + "\x00" + root))
+	return hex.EncodeToString(sum[:])
 }
 
 func (p Project) ServiceForLanguage(language string) (Service, bool) {
@@ -108,6 +144,7 @@ func (p Project) GatesForService(target, phase string) []gates.Gate {
 type Project struct {
 	Name           string
 	Namespace      string
+	Network        string
 	Languages      []string
 	Services       map[string]Service
 	Targets        map[string][]string
@@ -165,6 +202,7 @@ type rawProjectConfig struct {
 	Project   struct {
 		Name      string   `toml:"name"`
 		Namespace string   `toml:"namespace"`
+		Network   string   `toml:"network"`
 		Languages []string `toml:"languages"`
 	} `toml:"project"`
 	Services map[string]rawServiceConfig `toml:"services"`
@@ -218,6 +256,10 @@ func Load(path string) (Project, error) {
 	}
 	project.Name = strings.TrimSpace(raw.Project.Name)
 	project.Namespace = strings.TrimSpace(raw.Project.Namespace)
+	project.Network = strings.TrimSpace(raw.Project.Network)
+	if project.Network != "" && (!namespacePattern.MatchString(project.Network) || project.Network == "host" || project.Network == "none" || project.Network == "bridge" || project.Network == "default") {
+		return project, fmt.Errorf("project.network %q is invalid or reserved", project.Network)
+	}
 	if project.Namespace != "" && (strings.HasPrefix(project.Namespace, "pod_") || !namespacePattern.MatchString(project.Namespace)) {
 		return project, fmt.Errorf("project.namespace %q must match %s", project.Namespace, namespacePattern.String())
 	}

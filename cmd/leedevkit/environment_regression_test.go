@@ -28,6 +28,21 @@ func TestProjectEnvironmentReplacesOnlyProjectRoot(t *testing.T) {
 	}
 }
 
+func TestDevProjectEnvironmentUsesConfiguredNetwork(t *testing.T) {
+	env := withDevProjectEnv([]string{"LEEDEVKIT_PROJECT_NETWORK=stale"}, t.TempDir(), "dev", "example", "custom-net")
+	if got := environMap(env)["LEEDEVKIT_PROJECT_NETWORK"]; got != "custom-net" {
+		t.Fatalf("project network = %q", got)
+	}
+}
+
+func TestTestProjectEnvironmentDoesNotInheritDevNetwork(t *testing.T) {
+	env := withTestProjectEnv([]string{"LEEDEVKIT_PROJECT_NETWORK=dev-net", "OTHER=value"}, "/repo", "test-run", "example")
+	values := environMap(env)
+	if _, ok := values["LEEDEVKIT_PROJECT_NETWORK"]; ok || values["OTHER"] != "value" {
+		t.Fatalf("unexpected test environment: %v", env)
+	}
+}
+
 func TestRunCommandPreservesOutputAndExitCode(t *testing.T) {
 	root := t.TempDir()
 	var stdout, stderr bytes.Buffer

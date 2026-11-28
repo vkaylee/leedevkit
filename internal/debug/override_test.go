@@ -11,12 +11,13 @@ func TestWriteOverrideHardensDebugContainer(t *testing.T) {
 	root := t.TempDir()
 	manifest := filepath.Join(root, "leedevkit.toml")
 	logPath := filepath.Join(root, "api.log")
-	for path, data := range map[string]string{manifest: "debug = {}\n", logPath: "safe\n"} {
+	composePath := filepath.Join(root, "compose.yml")
+	for path, data := range map[string]string{manifest: "debug = {}\n", logPath: "safe\n", composePath: "services: {}\n"} {
 		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	environment := Environment{Name: "fixture", ComposeProject: "fixture", ProjectRoot: root, SourcePath: manifest, Services: map[string]Service{"api": {ID: "api", LogFiles: []string{"api.log"}}}}
+	environment := Environment{Name: "fixture", ComposeProject: "fixture", ProjectRoot: root, SourcePath: manifest, ComposeFiles: []string{"compose.yml"}, Services: map[string]Service{"api": {ID: "api", LogFiles: []string{"api.log"}}}}
 	directory := t.TempDir()
 	path, err := WriteOverride(environment, []string{"fixture_backend"}, directory, "leedevkit-debug:fixture")
 	if err != nil {
@@ -42,7 +43,7 @@ func TestWriteOverrideHardensDebugContainer(t *testing.T) {
 		t.Fatalf("security hardening = %#v", service)
 	}
 	mounts := service["volumes"].([]any)
-	if len(mounts) != 2 {
+	if len(mounts) != 3 {
 		t.Fatalf("mounts = %#v", mounts)
 	}
 	for _, mount := range mounts {

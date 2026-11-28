@@ -114,9 +114,15 @@ services:
       dockerfile: Dockerfile
 ```
 
+## Project development network
+
+LeeDevKit derives a development network from `project.namespace` (`<namespace>-net`), or from the project path when no namespace is configured. `project.network` can override the name. The network is retained across `dev down` and `dev clean`; it is not a disposable test network. Projects using the same namespace must coordinate names. Moving a project without a namespace changes its derived network name.
+
+Development services connected to this network can reach each other even if their original Compose networks were separate. Services using `network_mode` are not attached. Test runs retain separate networks; they do not join the development network. Playwright's explicit network settings continue to override the project default.
+
 ## Debug MCP isolation
 
-Debug MCP runs as a temporary read-only capability selected by explicit environment manifest. Use internal Compose DNS and approved project networks only; do not use published host ports, host network aliases, arbitrary host paths, or container sockets. Keep root filesystem read-only, use only bounded temporary writable paths, run non-root where compatible, drop capabilities, and shut down on EOF or SIGTERM. Projects must provide approved service aliases, paths, logs, limits, and database metadata in the versioned `[debug]` contract.
+Debug MCP runs as a temporary read-only capability selected by explicit environment manifest. Use internal Compose DNS and approved project networks only; do not use published host ports, host network aliases, arbitrary host paths, or container sockets. Keep root filesystem read-only, use only bounded temporary writable paths, run non-root where compatible, drop capabilities, and shut down on EOF or SIGTERM. Projects must provide approved service aliases, paths, logs, limits, and database metadata in the versioned `[debug]` contract. When `approved_networks` is omitted for the selected dev project, Debug MCP validates the project network and attached Compose containers before using it; unrelated containers on that network cause it to fail closed. Network access alone does not enable database queries: the Debug MCP database adapter is not configured.
 
 ## Compatibility
 

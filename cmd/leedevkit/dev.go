@@ -111,15 +111,26 @@ func devComposeArgsForProject(compose []string, project string, files []string, 
 func runDev(operation string, providerCfg provider.Provider, root string, stdout, stderr io.Writer, run func(context.Context, process.Request) process.Result) int {
 	projectCfg, _ := config.Load(filepath.Join(root, "leedevkit.toml"))
 	project := devProjectName(environMap(os.Environ()), projectCfg)
-	args, err := devComposeArgsForProject(providerCfg.Compose, project, devComposeFiles(root), operation, "", nil)
+	if run == nil {
+		run = process.Run
+	}
+	env := withDevProjectEnv(os.Environ(), root, project, projectCfg.Namespace, projectCfg.Network)
+	files := devComposeFiles(root)
+	if operation == "up" {
+		var cleanup func()
+		var err error
+		files, cleanup, err = prepareDevNetworkRuntime(context.Background(), providerCfg, projectCfg, project, root, files, env, run)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 2
+		}
+		defer cleanup()
+	}
+	args, err := devComposeArgsForProject(providerCfg.Compose, project, files, operation, "", nil)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	if run == nil {
-		run = process.Run
-	}
-	env := withDevProjectEnv(os.Environ(), root, project, projectCfg.Namespace)
 	result := run(context.Background(), process.Request{Args: args, Dir: root, Env: env, Stdout: stdout, Stderr: stderr})
 	if result.ExitCode != 0 && result.Err != nil {
 		fmt.Fprintln(stderr, result.Err)
@@ -236,7 +247,7 @@ func runDevRestartContext(ctx context.Context, args []string, providerCfg provid
 	serviceName, svc := resolveDevService(projectCfg, requested)
 	project := devProjectName(environMap(rawEnv), projectCfg)
 	files := devComposeFiles(root)
-	childEnv := withDevProjectEnv(rawEnv, root, project, projectCfg.Namespace)
+	childEnv := withDevProjectEnv(rawEnv, root, project, projectCfg.Namespace, projectCfg.Network)
 
 	restartArgs, err := devComposeArgsForProject(providerCfg.Compose, project, files, "restart", serviceName, nil)
 	if err != nil {
@@ -416,7 +427,7 @@ func runDevCLI(args []string, root string, stdin io.Reader, stdout, stderr io.Wr
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	childEnv := withDevProjectEnv(os.Environ(), root, project, projectConfig.Namespace)
+	childEnv := withDevProjectEnv(os.Environ(), root, project, projectConfig.Namespace, projectConfig.Network)
 	result := process.Run(ctx, process.Request{Args: argv, Dir: root, Env: childEnv, Stdin: stdin, Stdout: stdout, Stderr: stderr})
 	return result.ExitCode
 }

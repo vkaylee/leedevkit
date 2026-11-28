@@ -200,11 +200,30 @@ func withProjectEnv(env []string, projectKey, root, project, namespace string) [
 }
 
 func withTestProjectEnv(env []string, root, project, namespace string) []string {
-	return withProjectEnv(env, "LEEDEVKIT_TEST_PROJECT", root, project, namespace)
+	filtered := make([]string, 0, len(env))
+	for _, entry := range env {
+		if !strings.HasPrefix(entry, "LEEDEVKIT_PROJECT_NETWORK=") {
+			filtered = append(filtered, entry)
+		}
+	}
+	return withProjectEnv(filtered, "LEEDEVKIT_TEST_PROJECT", root, project, namespace)
 }
 
-func withDevProjectEnv(env []string, root, project, namespace string) []string {
-	return withProjectEnv(env, "LEEDEVKIT_DEV_PROJECT", root, project, namespace)
+func withDevProjectEnv(env []string, root, project, namespace string, configuredNetwork ...string) []string {
+	filtered := make([]string, 0, len(env)+1)
+	for _, entry := range env {
+		if !strings.HasPrefix(entry, "LEEDEVKIT_PROJECT_NETWORK=") {
+			filtered = append(filtered, entry)
+		}
+	}
+	cfg := config.Project{Namespace: namespace}
+	if len(configuredNetwork) > 0 {
+		cfg.Network = configuredNetwork[0]
+	}
+	if network, err := config.ResolveProjectNetwork(cfg, root); err == nil {
+		filtered = append(filtered, "LEEDEVKIT_PROJECT_NETWORK="+network)
+	}
+	return withProjectEnv(filtered, "LEEDEVKIT_DEV_PROJECT", root, project, namespace)
 }
 
 func hasCapability(values []string, wanted string) bool {
@@ -296,6 +315,29 @@ func runRunCLI(args []string, root string, stdout, stderr io.Writer) int {
 	}
 	runCtx, stopRun := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopRun()
+	if plan.Dev {
+		projectConfig, err := config.Load(filepath.Join(root, "leedevkit.toml"))
+		if err != nil {
+			fmt.Fprintf(stderr, "invalid project config: %v\n", err)
+			return 2
+		}
+		providerConfig, err := resolveProviderForProject(root, environMap(os.Environ()))
+		if err != nil {
+			fmt.Fprintf(stderr, "invalid provider: %v\n", err)
+			return 2
+		}
+		if !slices.Equal(plan.Compose, providerConfig.Compose) {
+			fmt.Fprintln(stderr, "run dev Compose command does not match configured container provider")
+			return 2
+		}
+		files, cleanup, err := prepareDevNetworkRuntime(runCtx, providerConfig, projectConfig, plan.Project, root, plan.Files, os.Environ(), process.Run)
+		if err != nil {
+			fmt.Fprintf(stderr, "project network unavailable: %v\n", err)
+			return 2
+		}
+		defer cleanup()
+		plan.Files = files
+	}
 	result := runplan.Execute(runCtx, runplan.ExecuteRequest{
 		Plan: plan, Owned: plan.Owned,
 		CleanupBase: runplan.CleanupBase(plan),
@@ -324,7 +366,21 @@ func runDebugCLI(args []string, defaultRoot string, stdin io.Reader, stdout, std
 	if root == "" {
 		root = defaultRoot
 	}
-	manifest, err := debug.Load(options.Manifest, options.Environment, debug.Options{ProjectRoot: root})
+	projectConfig, err := config.Load(filepath.Join(root, "leedevkit.toml"))
+	if err != nil {
+		fmt.Fprintf(stderr, "invalid project config: %v\n", err)
+		return 2
+	}
+	projectNetwork, err := config.ResolveProjectNetwork(projectConfig, root)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	manifest, err := debug.Load(options.Manifest, options.Environment, debug.Options{
+		ProjectRoot: root, ProjectNetwork: projectNetwork,
+		ProjectOwner:      config.ProjectNetworkOwner(projectConfig, root),
+		DevComposeProject: devProjectName(environMap(os.Environ()), projectConfig),
+	})
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2
@@ -337,12 +393,24 @@ func runDebugCLI(args []string, defaultRoot string, stdin io.Reader, stdout, std
 		}
 		return 0
 	}
-	compose := splitCommand(os.Getenv("DOCKER_COMPOSE_TOOL"))
-	if len(compose) == 0 {
-		compose = []string{"docker", "compose"}
+	providerConfig, err := resolveProviderForProject(root, environMap(os.Environ()))
+	if err != nil {
+		fmt.Fprintf(stderr, "invalid provider: %v\n", err)
+		return 2
 	}
-	engine := []string{compose[0]}
-	if err := debug.LaunchWithValidation(context.Background(), manifest, compose, engine, debug.ProcessComposeRunner(stdout, stderr), debug.ProcessComposeOutputRunner()); err != nil {
+	if assetRoot, assetErr := runtimeAssetRoot(); assetErr == nil {
+		manifest.AssetRoot = assetRoot
+	} else if runtimepkg.IsDevkitSourceRepo(root) {
+		manifest.AssetRoot = root
+	} else {
+		fmt.Fprintf(stderr, "debug build assets unavailable: %v\n", assetErr)
+		return 2
+	}
+	compose, engine := providerConfig.Compose, providerConfig.CLI
+	if override := splitCommand(os.Getenv("DOCKER_COMPOSE_TOOL")); len(override) > 0 {
+		compose, engine = override, []string{override[0]}
+	}
+	if err := debug.LaunchWithValidation(context.Background(), manifest, compose, engine, debug.ProcessComposeRunner(stdout, stderr, stdin), debug.ProcessComposeOutputRunner()); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}

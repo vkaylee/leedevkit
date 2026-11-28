@@ -279,15 +279,25 @@ func runExecContext(ctx context.Context, args []string, root string, rawEnv []st
 	var childEnv []string
 	if opts.Dev {
 		project = devProjectName(envMap, projectConfig)
-		childEnv = withDevProjectEnv(rawEnv, root, project, projectConfig.Namespace)
+		childEnv = withDevProjectEnv(rawEnv, root, project, projectConfig.Namespace, projectConfig.Network)
 	} else {
 		project = resolveTestProjectName(envMap, projectConfig, root)
 		childEnv = withTestProjectEnv(rawEnv, root, project, projectConfig.Namespace)
 	}
 
 	alreadyRunning := isComposeServiceReady(ctx, providerConfig.Compose, project, target.Files, target.ComposeService, root, childEnv, runner)
+	if alreadyRunning && opts.Dev {
+		fmt.Fprintln(stderr, "exec --dev reuses the running service; run leedevkit dev up to attach the project network if it predates this feature")
+	}
 	if !alreadyRunning {
 		if opts.Dev {
+			files, cleanup, prepareErr := prepareDevNetworkRuntime(ctx, providerConfig, projectConfig, project, root, target.Files, childEnv, runner)
+			if prepareErr != nil {
+				fmt.Fprintf(stderr, "project network unavailable: %v\n", prepareErr)
+				return 2
+			}
+			defer cleanup()
+			target.Files = files
 			upArgs := append(composeBaseArgs(providerConfig.Compose, project, target.Files), "up", "-d", target.ComposeService)
 			upRes := runner(ctx, process.Request{Args: upArgs, Dir: root, Env: childEnv, Stdout: stderr, Stderr: stderr})
 			if upRes.ExitCode != 0 {

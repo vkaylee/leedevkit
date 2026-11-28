@@ -123,6 +123,29 @@ func TestParsePlaywrightMCPArgsAndResolution(t *testing.T) {
 	}
 }
 
+func TestPlaywrightNetworkDefaultsAndOverrides(t *testing.T) {
+	root := t.TempDir()
+	project := config.Project{Namespace: "example", PlaywrightMCP: config.PlaywrightMCP{Endpoint: "http://web"}}
+	for _, tc := range []struct {
+		name, cli, env, configured, want string
+		derived                          bool
+	}{
+		{"default", "", "", "", "example-net", true},
+		{"configured", "", "", "configured", "configured", false},
+		{"environment", "", "environment", "configured", "environment", false},
+		{"cli", "cli", "environment", "configured", "cli", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := project
+			cfg.PlaywrightMCP.Network = tc.configured
+			got, err := resolvePlaywrightMCPRuntime(root, cfg, playwrightCLIOptions{Network: tc.cli}, map[string]string{"PLAYWRIGHT_MCP_NETWORK": tc.env})
+			if err != nil || got.Network != tc.want || got.NetworkDerived != tc.derived {
+				t.Fatalf("network = %q, derived = %v, err = %v", got.Network, got.NetworkDerived, err)
+			}
+		})
+	}
+}
+
 func TestPlaywrightMCPValidationErrors(t *testing.T) {
 	if opts, err := parsePlaywrightMCPArgs([]string{"--help"}); err != nil || !opts.Help {
 		t.Fatalf("--help = %+v, err=%v", opts, err)
@@ -289,6 +312,7 @@ compose = [%q, "compose"]
 
 [mcp.playwright]
 endpoint = "http://caddy"
+network = "explicit-fixture"
 `, fakeDocker, fakeDocker)
 	if err := os.WriteFile(filepath.Join(root, "leedevkit.toml"), []byte(tomlContent), 0o600); err != nil {
 		t.Fatal(err)
