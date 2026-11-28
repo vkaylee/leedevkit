@@ -2,6 +2,11 @@
 
 All notable changes to LeeDevKit are recorded here. This changelog follows the Keep a Changelog format.
 
+## [Unreleased]
+
+### Added
+- Report optional general-purpose host CLI availability in `leedevkit doctor`, without checking language tools that run in project containers.
+
 ## [0.17.0] - 2026-11-26
 
 ### Added

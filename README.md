@@ -279,9 +279,11 @@ leedevkit dev watch apiserver     # watch Go files & auto-restart on changes
 leedevkit dev migrate             # apply pending SQL migrations & check checksum drift
 leedevkit dev migrate status      # inspect applied/pending/drifted migrations
 leedevkit dev down
-leedevkit doctor                  # check config, shadowing artifacts, legacy wrappers
+leedevkit doctor                  # check config, runtime, optional host tools, legacy artifacts
 leedevkit doctor --fix            # repair rules, CLAUDE.md markers, and _orchestrator.py wrappers
 ```
+
+`doctor` reports optional host CLI availability on `PATH`, including code search, data processing, shell linting and formatting, security, and benchmarking tools. Missing optional tools do not affect its exit status. Language toolchains and language servers run in project containers and are not checked on the host. PATH checks do not verify versions, tool health, MCP servers, or browser automation.
 
 See `leedevkit skills --help` for supported skill operations.
 

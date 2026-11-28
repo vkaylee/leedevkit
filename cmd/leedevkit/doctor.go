@@ -357,6 +357,26 @@ func runDoctorWithDeps(root, assetRoot string, stdout, stderr io.Writer, lookPat
 		}
 	}
 
+	// ponytail: PATH checks only; use project runners for container tools and diagnostics.
+	fmt.Fprintln(stderr, "Optional host tools (PATH only; project tools may run in containers):")
+	for _, names := range [][]string{
+		{"git"}, {"curl"}, {"rg"}, {"fd", "fdfind"}, {"ast-grep"}, {"jq"}, {"yq"}, {"gh"}, {"sqlite3"},
+		{"shellcheck"}, {"shfmt"}, {"hyperfine"}, {"tokei"}, {"semgrep"},
+	} {
+		path := ""
+		for _, name := range names {
+			if found, err := lookPath(name); err == nil {
+				path = found
+				break
+			}
+		}
+		if path == "" {
+			fmt.Fprintf(stderr, "tool %s: unavailable\n", names[0])
+		} else {
+			fmt.Fprintf(stderr, "tool %s: installed (%s)\n", names[0], path)
+		}
+	}
+
 	_ = failed
 	return 0
 }

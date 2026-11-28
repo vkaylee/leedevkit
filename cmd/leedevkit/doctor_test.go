@@ -70,6 +70,40 @@ func TestRunDoctorReadOnlyReportsProjectAndGlobalState(t *testing.T) {
 	}
 }
 
+func TestDoctorReportsOptionalHostToolsWithoutRunningThem(t *testing.T) {
+	var stderr bytes.Buffer
+	lookup := func(name string) (string, error) {
+		switch name {
+		case "rg", "fdfind":
+			return "/tools/" + name, nil
+		default:
+			return "", os.ErrNotExist
+		}
+	}
+	code := runDoctorWithDeps(t.TempDir(), "", &bytes.Buffer{}, &stderr, lookup, func(_ context.Context, request process.Request) process.Result {
+		t.Fatalf("unexpected command execution: %v", request.Args)
+		return process.Result{}
+	})
+	if code != 0 {
+		t.Fatalf("missing optional tools changed exit code: %d", code)
+	}
+	for _, want := range []string{
+		"Optional host tools", "tool rg: installed (/tools/rg)", "tool fd: installed (/tools/fdfind)",
+		"tool ast-grep: unavailable", "tool jq: unavailable", "tool yq: unavailable", "tool gh: unavailable",
+		"tool shellcheck: unavailable", "tool shfmt: unavailable", "tool hyperfine: unavailable", "tool tokei: unavailable", "tool semgrep: unavailable",
+		"tool git: unavailable", "tool curl: unavailable", "tool sqlite3: unavailable",
+	} {
+		if !strings.Contains(stderr.String(), want) {
+			t.Errorf("doctor output missing %q: %s", want, stderr.String())
+		}
+	}
+	for _, name := range []string{"python3", "ruff", "uv", "pyright", "go", "gopls", "golangci-lint", "cargo", "rustc", "rust-analyzer", "node", "npx", "bun", "tsc", "typescript-language-server"} {
+		if strings.Contains(stderr.String(), "tool "+name+":") {
+			t.Errorf("doctor should not report container tool %s", name)
+		}
+	}
+}
+
 func TestRunDoctorWarnsAboutLegacyLauncherWithoutRemoving(t *testing.T) {
 	root, assets := t.TempDir(), t.TempDir()
 	launcher := filepath.Join(root, "leedevkit")
