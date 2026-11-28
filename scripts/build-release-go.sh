@@ -35,17 +35,17 @@ docker run --rm \
     -w /workspace \
     golang:1.26.11-bookworm sh -c 'cp /source/go.mod /workspace/go.mod && cp /source/go.sum /workspace/go.sum && go mod download'
 COMPOSE=(docker compose -f "$ROOT/container/go/docker-compose.core.yml" --profile go-core)
-TARGETS=("linux amd64" "linux arm64" "darwin amd64" "darwin arm64" "windows amd64")
+TARGETS=("linux amd64" "linux arm64" "darwin amd64" "darwin arm64")
 for target in "${TARGETS[@]}"; do
     read -r goos goarch <<< "$target"
-    name="leedevkit-go-$goos-$goarch"; [[ "$goos" == windows ]] && name+=".exe"
+    name="leedevkit-go-$goos-$goarch"
     rm -rf "$ROOT/.leedevkit-go-build"
     mkdir -p "$ROOT/.leedevkit-go-build"
     "${COMPOSE[@]}" run --rm --build -e GOPROXY=off -e "GOOS=$goos" -e "GOARCH=$goarch" leedevkit-go build -buildvcs=false -trimpath -ldflags "-X=main.version=$VERSION" -o /workspace/.leedevkit-go-build/leedevkit-go ./cmd/leedevkit
     cp "$ROOT/.leedevkit-go-build/leedevkit-go" "$OUT/.go-core/$name"
     chmod +x "$OUT/.go-core/$name"
     rm -rf "$ROOT/.leedevkit-go-build"
-    dname="leedevkit-debug-$goos-$goarch"; [[ "$goos" == windows ]] && dname+=".exe"
+    dname="leedevkit-debug-$goos-$goarch"
     mkdir -p "$ROOT/.leedevkit-go-build"
     "${COMPOSE[@]}" run --rm --build -e GOPROXY=off -e "GOOS=$goos" -e "GOARCH=$goarch" leedevkit-debug-build build -buildvcs=false -trimpath -ldflags "-X=main.version=$VERSION" -o /workspace/.leedevkit-go-build/leedevkit-debug ./cmd/debug-mcp
     cp "$ROOT/.leedevkit-go-build/leedevkit-debug" "$OUT/.debug-mcp/$dname"

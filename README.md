@@ -8,6 +8,8 @@ LeeDevKit is migrating to one globally installed `leedevkit` CLI. The new `leede
 
 ## Install
 
+Release binaries support Linux and macOS (amd64 and arm64). Native Windows is not supported. WSL uses the Linux binary, but has not been verified separately. If you rely on a previous Windows binary, retain the previous release and its backup before upgrading; older releases remain available for manual rollback.
+
 Install the global CLI, then initialize a project:
 
 ```bash

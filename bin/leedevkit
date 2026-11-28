@@ -28,6 +28,11 @@ if [ "$#" -eq 0 ]; then
     exit 0
 fi
 
+case "$(uname -s)" in
+    Linux|Darwin) ;;
+    *) printf 'Unsupported platform: %s. LeeDevKit supports Linux and macOS only.\n' "$(uname -s)" >&2; exit 2 ;;
+esac
+
 find_go_core() {
     GO_CORE="${LEEDEVKIT_GO_BINARY:-}"
     if [ -z "$GO_CORE" ]; then
@@ -36,7 +41,6 @@ find_go_core() {
             Linux:aarch64|Linux:arm64) GO_PLATFORM="linux-arm64" ;;
             Darwin:x86_64) GO_PLATFORM="darwin-amd64" ;;
             Darwin:arm64) GO_PLATFORM="darwin-arm64" ;;
-            MINGW*:x86_64|MSYS*:x86_64|CYGWIN*:x86_64) GO_PLATFORM="windows-amd64" ;;
             *) GO_PLATFORM="" ;;
         esac
         if [ -n "$GO_PLATFORM" ] && [ -x "$SCRIPT_DIR/bin/go/leedevkit-go-$GO_PLATFORM" ]; then

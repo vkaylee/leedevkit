@@ -14,12 +14,11 @@ import (
 var projectNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]*$`)
 
 type Session struct {
-	project  string
-	owned    bool
-	lock     *os.File
-	lockPath string
-	once     sync.Once
-	err      error
+	project string
+	owned   bool
+	lock    *os.File
+	once    sync.Once
+	err     error
 }
 
 func lockFilePath(project string) string {
@@ -41,13 +40,6 @@ func IsLocked(project string) bool {
 	}
 	_ = unlockFile(file)
 	return false
-}
-
-func removeLockFile(project string) {
-	if validateProjectName(project) != nil || IsLocked(project) {
-		return
-	}
-	_ = os.Remove(lockFilePath(project))
 }
 
 func NewProjectName(prefix string) (string, error) {
@@ -79,7 +71,6 @@ func Open(project string, owned bool) (*Session, error) {
 		return nil, fmt.Errorf("project %q is already owned", project)
 	}
 	session.lock = file
-	session.lockPath = path
 	return session, nil
 }
 
@@ -92,9 +83,7 @@ func (s *Session) Close(teardown func() error) error {
 			s.err = teardown()
 		}
 		if s.lock != nil {
-			if s.lockPath != "" {
-				_ = os.Remove(s.lockPath)
-			}
+			// Keep the lock file: removing it permits concurrent owners to lock different inodes.
 			_ = unlockFile(s.lock)
 			_ = s.lock.Close()
 			s.lock = nil

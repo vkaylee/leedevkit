@@ -107,6 +107,29 @@ func TestSweepRuntimeCleansStaleUnlockedProjectsWithoutVolumes(t *testing.T) {
 	}
 }
 
+func TestSweepRuntimeReportsNetworkRemoveFailure(t *testing.T) {
+	now := time.Now()
+	run := func(_ context.Context, request process.Request) process.Result {
+		args := strings.Join(request.Args, " ")
+		switch {
+		case strings.Contains(args, "--format"):
+			_, _ = request.Stdout.Write([]byte("leedevkit-test-a|" + now.Add(-2*time.Hour).Format(time.RFC3339) + "\nleedevkit-test-b|" + now.Add(-2*time.Hour).Format(time.RFC3339)))
+		case strings.Contains(args, "network ls") && strings.Contains(args, "leedevkit-test-a"):
+			_, _ = request.Stdout.Write([]byte("net-a\n"))
+		case strings.Contains(args, "network rm net-a"):
+			return process.Result{ExitCode: 1, Stderr: []byte("network busy")}
+		}
+		return process.Result{}
+	}
+	result := SweepRuntime(context.Background(), RuntimeSweepOptions{
+		CLI: []string{"docker"}, Now: now, MaxAge: time.Hour, Run: run,
+		IsLocked: func(string) bool { return false },
+	})
+	if result.Cleaned != 1 || result.Kept != 1 || len(result.Errors) != 1 || !strings.Contains(result.Errors[0].Error(), "network busy") {
+		t.Fatalf("unexpected sweep result: %+v", result)
+	}
+}
+
 func TestSweepRuntimeHandlesEmptyCLIAndErrors(t *testing.T) {
 	if res := SweepRuntime(context.Background(), RuntimeSweepOptions{}); res.Cleaned != 0 || len(res.Errors) != 0 {
 		t.Fatalf("empty cli result = %#v", res)

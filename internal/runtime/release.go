@@ -587,8 +587,6 @@ func nativeBinaryName() (string, error) {
 		osName = "linux"
 	case "darwin":
 		osName = "darwin"
-	case "windows":
-		osName = "windows"
 	default:
 		return "", fmt.Errorf("unsupported platform %q", runtime.GOOS)
 	}
@@ -600,11 +598,7 @@ func nativeBinaryName() (string, error) {
 	default:
 		return "", fmt.Errorf("unsupported architecture %q", runtime.GOARCH)
 	}
-	suffix := ""
-	if osName == "windows" {
-		suffix = ".exe"
-	}
-	return fmt.Sprintf("leedevkit-go-%s-%s%s", osName, architecture, suffix), nil
+	return fmt.Sprintf("leedevkit-go-%s-%s", osName, architecture), nil
 }
 
 func releaseTimeout() time.Duration {

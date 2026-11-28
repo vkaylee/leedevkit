@@ -2,6 +2,8 @@ package ownership
 
 import (
 	"errors"
+	"os"
+	"os/exec"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -31,6 +33,77 @@ func TestOpenOwnedProjectRejectsConcurrentOwner(t *testing.T) {
 
 	if _, err := Open(project, true); err == nil {
 		t.Fatal("expected lock collision")
+	}
+}
+
+func TestLockAcrossProcesses(t *testing.T) {
+	if project := os.Getenv("LEEDEVKIT_LOCK_TEST_CHILD"); project != "" {
+		if !IsLocked(project) {
+			os.Exit(1)
+		}
+		if _, err := Open(project, true); err == nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	project, err := NewProjectName("leedevkit-test-lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := Open(project, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close(nil)
+	cmd := exec.Command(os.Args[0], "-test.run=^TestLockAcrossProcesses$")
+	cmd.Env = append(os.Environ(), "LEEDEVKIT_LOCK_TEST_CHILD="+project)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("child acquired held lock: %v: %s", err, output)
+	}
+}
+
+func TestLockReleasedOnProcessExit(t *testing.T) {
+	if project := os.Getenv("LEEDEVKIT_LOCK_EXIT_CHILD"); project != "" {
+		if _, err := Open(project, true); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	project, err := NewProjectName("leedevkit-test-exit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestLockReleasedOnProcessExit$")
+	cmd.Env = append(os.Environ(), "LEEDEVKIT_LOCK_EXIT_CHILD="+project)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("child failed to acquire lock: %v: %s", err, output)
+	}
+	session, err := Open(project, true)
+	if err != nil {
+		t.Fatalf("lock not released after process exit: %v", err)
+	}
+	defer session.Close(nil)
+}
+
+func TestCloseKeepsLockFileIdentity(t *testing.T) {
+	project, err := NewProjectName("leedevkit-test-lock-file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := Open(project, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(lockFilePath(project))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := session.Close(nil); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(lockFilePath(project))
+	if err != nil || !os.SameFile(before, after) {
+		t.Fatalf("lock file identity changed: %v", err)
 	}
 }
 

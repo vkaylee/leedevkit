@@ -174,9 +174,6 @@ func TestGlobalUpdateRejectsInvalidOrMissingChecksumWithoutReplacingCurrent(t *t
 }
 
 func TestGlobalUpdateContendsWithInstallerProcess(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("installer shell script requires Unix")
-	}
 	if os.Getenv("LEEDEVKIT_UPDATER_LOCK_HELPER") == "1" {
 		err := UpdateProject(os.Getenv("LOCK_TEST_PROJECT"), "2.0.0", os.Getenv("LOCK_TEST_SOURCE"))
 		if err == nil || !strings.Contains(err.Error(), "already in progress") {
@@ -262,9 +259,6 @@ func TestGlobalUpdateContendsWithInstallerProcess(t *testing.T) {
 }
 
 func TestInstallerRejectsLockHeldByOtherProcess(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("installer shell script requires Unix")
-	}
 	if os.Getenv("LEEDEVKIT_LOCK_OWNER_HELPER") == "1" {
 		lock := filepath.Join(os.Getenv("DEVKIT_HOME"), ".install.lock")
 		if err := os.Mkdir(lock, 0o700); err != nil {

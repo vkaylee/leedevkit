@@ -170,10 +170,12 @@ func cleanupRuntimeProject(ctx context.Context, cli []string, project string, ru
 		if netIDs := nonEmptyLines(netOut); len(netIDs) > 0 {
 			netRmArgs := append(append([]string(nil), cli...), "network", "rm")
 			netRmArgs = append(netRmArgs, netIDs...)
-			_, _ = runCapture(ctx, run, netRmArgs, 10*time.Second)
+			_, removed := runCapture(ctx, run, netRmArgs, 10*time.Second)
+			if removed.ExitCode != 0 {
+				return fmt.Errorf("remove project networks: %s", removed.Diagnostic())
+			}
 		}
 	}
-	removeLockFile(project)
 	return nil
 }
 

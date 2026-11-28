@@ -229,4 +229,14 @@ PATH="$WORK/fake-bin:$PATH" run_install 1.2.6 && fail 'interrupted lock acquisit
 [[ ! -e "$WORK/home/.leedevkit/.install.lock" ]] || fail 'interrupted lock acquisition left stale lock'
 [[ -x "$WORK/home/.leedevkit/current/bin/leedevkit" ]] || fail 'interrupted lock acquisition broke current'
 
+mkdir -p "$WORK/unsupported-launcher/bin"
+cp "$ROOT_DIR/bin/leedevkit" "$WORK/unsupported-launcher/bin/leedevkit"
+printf '0.0.0\n' > "$WORK/unsupported-launcher/VERSION"
+printf '#!/bin/sh\nprintf "MINGW64_NT\\n"\n' > "$WORK/uname"
+chmod +x "$WORK/uname"
+if PATH="$WORK:$PATH" LEEDEVKIT_GO_BINARY="$WORK/nonexistent" bash "$WORK/unsupported-launcher/bin/leedevkit" test >"$WORK/launcher-output" 2>&1; then
+    fail 'unsupported platform accepted'
+fi
+grep -q 'Unsupported platform: MINGW64_NT' "$WORK/launcher-output" || fail 'unsupported platform was not rejected'
+
 printf 'install tests passed\n'

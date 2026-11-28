@@ -4,6 +4,9 @@ All notable changes to LeeDevKit are recorded here. This changelog follows the K
 
 ## [Unreleased]
 
+### Removed
+- Windows native binaries and support. Releases target Linux and macOS; WSL uses Linux binaries but has not been verified separately. Retain a previous release if rollback is needed.
+
 ### Added
 - Report optional general-purpose host CLI availability in `leedevkit doctor`, without checking language tools that run in project containers.
 
