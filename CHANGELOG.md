@@ -4,11 +4,18 @@ All notable changes to LeeDevKit are recorded here. This changelog follows the K
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-11-30
+
 ### Removed
 - Windows native binaries and support. Releases target Linux and macOS; WSL uses Linux binaries but has not been verified separately. Retain a previous release if rollback is needed.
 
 ### Added
+- Project-scoped development network for Compose services, with ownership checks and isolation from test stacks.
 - Report optional general-purpose host CLI availability in `leedevkit doctor`, without checking language tools that run in project containers.
+
+### Fixed
+- Stop test runs when Compose configuration inspection fails or returns invalid output, rather than proceeding without fixed-volume locks. Providers without the `config` capability retain their existing behavior; fixed-volume locking requires a provider with that capability.
+- Harden ownership cleanup to protect active resources and report cleanup failures.
 
 ## [0.17.0] - 2026-11-26
 
