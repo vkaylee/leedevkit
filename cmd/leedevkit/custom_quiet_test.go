@@ -14,7 +14,7 @@ func TestCustomGateQuietPreservesLog(t *testing.T) {
 		t.Run(flag, func(t *testing.T) {
 			root := t.TempDir()
 			engine := filepath.Join(root, "compose-fixture")
-			script := "#!/bin/sh\nfor arg do\n case \"$arg\" in ps) printf '[{\"Service\":\"backend\",\"State\":\"running\"}]\\n'; exit;; version) printf 'tool 1.0\\n'; exit;; setup|custom|teardown) printf '%s stdout\\n' \"$arg\"; printf '%s stderr\\n' \"$arg\" >&2; if [ \"$arg\" = custom ] && [ \"${FAIL_GATE:-}\" = yes ]; then exit 7; fi; if [ \"$arg\" = custom ] && [ \"${FAIL_GATE:-}\" = timeout ]; then sleep 3; fi; exit;; esac\ndone\nprintf 'lifecycle stdout\\n'\nprintf 'lifecycle stderr\\n' >&2\n"
+			script := "#!/bin/sh\nfor arg do\n case \"$arg\" in config) printf '{\"services\":{},\"volumes\":{}}\\n'; exit;; ps) printf '[{\"Service\":\"backend\",\"State\":\"running\"}]\\n'; exit;; version) printf 'tool 1.0\\n'; exit;; setup|custom|teardown) printf '%s stdout\\n' \"$arg\"; printf '%s stderr\\n' \"$arg\" >&2; if [ \"$arg\" = custom ] && [ \"${FAIL_GATE:-}\" = yes ]; then exit 7; fi; if [ \"$arg\" = custom ] && [ \"${FAIL_GATE:-}\" = timeout ]; then sleep 3; fi; exit;; esac\ndone\nprintf 'lifecycle stdout\\n'\nprintf 'lifecycle stderr\\n' >&2\n"
 			if err := os.WriteFile(engine, []byte(script), 0o700); err != nil {
 				t.Fatal(err)
 			}

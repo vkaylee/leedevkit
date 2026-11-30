@@ -219,7 +219,7 @@ func TestGoTestBuildFlagControlsComposeBuildOnce(t *testing.T) {
 	root := t.TempDir()
 	engine := filepath.Join(root, "compose-fixture")
 	logPath := filepath.Join(root, "compose.log")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$COMPOSE_LOG\"\nfor arg do\n case \"$arg\" in ps) printf '[{\"Service\":\"backend\",\"State\":\"running\"}]\\n'; exit;; esac\ndone\n"
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$COMPOSE_LOG\"\nfor arg do\n case \"$arg\" in config) printf '{\"services\":{},\"volumes\":{}}\\n'; exit;; ps) printf '[{\"Service\":\"backend\",\"State\":\"running\"}]\\n'; exit;; esac\ndone\n"
 	if err := os.WriteFile(engine, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +266,7 @@ func TestGoTestBuildFlagControlsComposeBuildOnce(t *testing.T) {
 		t.Fatalf("build_policy=once with --build ran `up -d --build` %d times, want 1:\n%s", count, buildLog)
 	}
 
-	failScript := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$COMPOSE_LOG\"\nfor arg do\n case \"$arg\" in ps) printf '[{\"Service\":\"backend\",\"State\":\"running\"}]\\n'; exit;; fail-unit) exit 1;; esac\ndone\n"
+	failScript := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$COMPOSE_LOG\"\nfor arg do\n case \"$arg\" in config) printf '{\"services\":{},\"volumes\":{}}\\n'; exit;; ps) printf '[{\"Service\":\"backend\",\"State\":\"running\"}]\\n'; exit;; fail-unit) exit 1;; esac\ndone\n"
 	if err := os.WriteFile(engine, []byte(failScript), 0o700); err != nil {
 		t.Fatal(err)
 	}

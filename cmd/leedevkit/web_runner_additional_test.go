@@ -272,7 +272,17 @@ func TestLifecycleStartupFailurePreventsGateExec(t *testing.T) {
 
 func TestJSONFlagWritesSummaryWithQuietOutput(t *testing.T) {
 	root := t.TempDir()
-	manifest := "[services.webdashboard]\nlang='typescript'\ndockerfile='./webdashboard'\n[targets]\nweb=['webdashboard']\nall=['webdashboard']\n[test.dependencies]\nunit-web=['bun_init','webdashboard']\nint-api=['apiserver']\nlint-web=['bun_init','webdashboard']\ne2e-web=['bun_init','webdashboard']\n"
+	compose := filepath.Join(root, "fake-compose")
+	if err := os.WriteFile(compose, []byte("#!/bin/sh\nfor arg do\n if [ \"$arg\" = config ]; then printf '%s\\n' '{\"services\":{},\"volumes\":{}}'; exit; fi\ndone\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, ".compose"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".compose", "docker-compose.test.yml"), []byte("services: {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manifest := "[container]\nprovider='fixture'\n[container.providers.fixture]\ncli=['fixture-engine']\ncompose=['" + compose + "']\ncapabilities=['compose','config','up','down','ps']\n[services.webdashboard]\nlang='typescript'\ndockerfile='./webdashboard'\n[targets]\nweb=['webdashboard']\nall=['webdashboard']\n[test.dependencies]\nunit-web=['bun_init','webdashboard']\nint-api=['apiserver']\nlint-web=['bun_init','webdashboard']\ne2e-web=['bun_init','webdashboard']\n"
 	if err := os.WriteFile(filepath.Join(root, "leedevkit.toml"), []byte(manifest), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +294,7 @@ func TestJSONFlagWritesSummaryWithQuietOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Chdir(previous)
-	t.Setenv("CONTAINER_PROVIDER", "docker")
+	t.Setenv("LEEDEVKIT_CONTAINER_PROVIDER", "fixture")
 	var stdout, stderr bytes.Buffer
 	code := run([]string{"test", "web", "--json"}, strings.NewReader(""), &stdout, &stderr)
 	if code != 1 {

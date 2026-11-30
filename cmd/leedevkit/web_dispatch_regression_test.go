@@ -81,6 +81,10 @@ func webDispatchFixture(t *testing.T) (string, string, string) {
 	script := `#!/bin/sh
 printf '%s\n' "$*" >> "$COMPOSE_LOG"
 for arg in "$@"; do
+  if [ "$arg" = "config" ]; then
+    printf '%s\n' '{"services":{},"volumes":{}}'
+    exit 0
+  fi
   if [ "$arg" = "ps" ]; then
     printf '%s\n' '{"Service":"api","State":"running","Health":"healthy"}' '{"Service":"webdashboard","State":"running","Health":"healthy"}'
     exit 0

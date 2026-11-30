@@ -21,6 +21,10 @@ func writeFakePolyglotCompose(t *testing.T, root string) (string, string, string
 printf '%s\n' "$*" >> "$COMPOSE_LOG"
 printf 'TEST_PROJECT=%s|COMPOSE_PROJECT=%s|NAMESPACE=%s\n' "${LEEDEVKIT_TEST_PROJECT:-}" "${COMPOSE_PROJECT_NAME:-}" "${LEEDEVKIT_PROJECT_NAMESPACE:-}" >> "$COMPOSE_ENV_LOG"
 for arg in "$@"; do
+  if [ "$arg" = "config" ]; then
+    printf '%s\n' '{"services":{},"volumes":{}}'
+    exit 0
+  fi
   if [ "$arg" = "ps" ]; then
     printf '%s\n' '{"Service":"apiserver","State":"running","Health":"healthy"}' '{"Service":"webdashboard","State":"running","Health":"healthy"}'
     exit 0

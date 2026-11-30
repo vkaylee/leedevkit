@@ -30,7 +30,8 @@ for arg in "$@"; do
       printf '%s\n' "$FAKE_CONFIG_JSON"
       exit 0
     fi
-    exit 1
+    printf '%s\n' '{"services":{},"volumes":{}}'
+    exit 0
   fi
   if [ "$arg" = "ps" ]; then
     printf '%s\n' '{"Service":"apiserver","State":"running","Health":"healthy"}'
@@ -335,6 +336,10 @@ func TestConcurrentTestRunsIsolatePerRunAndRejectPinnedLockCollision(t *testing.
 		}
 		script := fmt.Sprintf(`#!/bin/sh
 for arg in "$@"; do
+  if [ "$arg" = "config" ]; then
+    printf '%%s\n' '{"services":{},"volumes":{}}'
+    exit 0
+  fi
   if [ "$arg" = "ps" ]; then
     printf '%%s\n' '{"Service":"apiserver","State":"running","Health":"healthy"}'
     exit 0
@@ -440,6 +445,26 @@ unit-api = ["apiserver"]
 			t.Fatal("compose must not run when pinned test project is locked")
 		}
 	})
+}
+
+func TestPrepareComposeTestRuntimeRejectsUnavailableConfig(t *testing.T) {
+	prov := provider.Provider{Compose: []string{"docker", "compose"}, Capabilities: []string{"config"}}
+	for name, result := range map[string]process.Result{
+		"command failure":  {ExitCode: 1, Stderr: []byte("config failed")},
+		"invalid JSON":     {Stdout: []byte("not json")},
+		"null JSON":        {Stdout: []byte("null")},
+		"missing services": {Stdout: []byte(`{"volumes":{}}`)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rt, err := prepareComposeTestRuntime(context.Background(), prov, "myapp-test-1234", []string{"test.yml"}, t.TempDir(), nil, func(context.Context, process.Request) process.Result { return result })
+			if rt != nil {
+				rt.Close()
+			}
+			if err == nil {
+				t.Fatal("expected config failure to prevent an unlocked run")
+			}
+		})
+	}
 }
 
 func TestPrepareComposeTestRuntimeHandlesForeignVolumeOwnershipAndFixedVolumeLock(t *testing.T) {

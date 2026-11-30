@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"sort"
@@ -185,15 +186,21 @@ func prepareComposeTestRuntime(
 	var stdout, stderr bytes.Buffer
 	res := run(ctx, process.Request{Args: args, Dir: dir, Env: append([]string(nil), env...), Stdout: &stdout, Stderr: &stderr, Timeout: 15 * time.Second})
 	if res.ExitCode != 0 {
-		return rt, nil
+		if len(res.Stderr) == 0 {
+			res.Stderr = stderr.Bytes()
+		}
+		return nil, fmt.Errorf("inspect test Compose configuration failed (exit %d): %s", res.ExitCode, res.Diagnostic())
 	}
 	raw := res.Stdout
 	if len(raw) == 0 {
 		raw = stdout.Bytes()
 	}
-	var snapshot composeConfigSnapshot
+	var snapshot *composeConfigSnapshot
 	if err := json.Unmarshal(raw, &snapshot); err != nil {
-		return rt, nil
+		return nil, fmt.Errorf("parse test Compose configuration: %w", err)
+	}
+	if snapshot == nil || snapshot.Services == nil {
+		return nil, errors.New("parse test Compose configuration: expected services object")
 	}
 	for svcName, svc := range snapshot.Services {
 		if len(svc.Environment) == 0 {
