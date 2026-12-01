@@ -369,11 +369,12 @@ func runDevWatchContext(ctx context.Context, args []string, providerCfg provider
 
 func runDevCLI(args []string, root string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) < 2 || args[1] == "--help" || args[1] == "-h" || args[1] == "help" {
-		if len(args) >= 2 {
+		if len(args) == 2 {
 			fmt.Fprint(stdout, devUsage)
 			return 0
 		}
 		fmt.Fprintln(stderr, "unsupported dev command")
+		fmt.Fprint(stderr, devUsage)
 		return 2
 	}
 	sub := args[1]
@@ -381,6 +382,50 @@ func runDevCLI(args []string, root string, stdin io.Reader, stdout, stderr io.Wr
 	case "up", "down", "ps", "clean", "logs", "exec", "restart", "watch", "migrate":
 	default:
 		fmt.Fprintln(stderr, "unsupported dev command")
+		fmt.Fprint(stderr, devUsage)
+		return 2
+	}
+	var syntax string
+	var argErr error
+	switch sub {
+	case "up", "down", "clean", "ps":
+		if len(args) != 2 {
+			argErr = fmt.Errorf("dev %s accepts no arguments", sub)
+		}
+	case "logs":
+		syntax = " [service]"
+		if len(args) > 3 || len(args) == 3 && strings.HasPrefix(args[2], "-") {
+			argErr = fmt.Errorf("dev logs accepts at most one service")
+		}
+	case "exec":
+		syntax = " <service> [--] [cmd...]"
+		if len(args) < 3 || args[2] == "" || strings.HasPrefix(args[2], "-") {
+			argErr = fmt.Errorf("dev exec requires a service")
+		}
+	case "restart":
+		syntax = " <service> [--no-wait] [--timeout SECONDS]"
+		_, _, _, argErr = parseDevRestartArgs(args[2:])
+	case "watch":
+		syntax = " [service]"
+		if len(args) > 3 || len(args) == 3 && strings.HasPrefix(args[2], "-") {
+			argErr = fmt.Errorf("dev watch accepts at most one service")
+		}
+	case "migrate":
+		syntax = " [up|status] [--check] [--baseline <file.sql>] [--dir <path>] [--db-service <svc>]"
+		var opts devMigrateOptions
+		opts, argErr = parseDevMigrateArgs(args[2:])
+		if argErr == nil && opts.Help {
+			action := ""
+			if len(args) > 3 && (args[2] == "up" || args[2] == "status") {
+				action = " " + args[2]
+			}
+			fmt.Fprintf(stdout, "Usage: leedevkit dev migrate%s%s\n", action, syntax)
+			return 0
+		}
+	}
+	if argErr != nil {
+		fmt.Fprintln(stderr, argErr)
+		fmt.Fprintf(stderr, "Usage: leedevkit dev %s%s\n", sub, syntax)
 		return 2
 	}
 	envMap := environMap(os.Environ())

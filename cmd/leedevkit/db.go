@@ -116,6 +116,26 @@ func buildDatabaseQueryArgs(config provider.Provider, project, sql string, asJSO
 }
 
 func runCoverageCLI(args []string, root string, stdin io.Reader, stdout, stderr io.Writer) int {
+	pattern := ""
+	jsonOutput := false
+	for index := 1; index < len(args); index++ {
+		switch args[index] {
+		case "--pattern":
+			if index+1 >= len(args) || args[index+1] == "" || strings.HasPrefix(args[index+1], "-") {
+				fmt.Fprintln(stderr, "--pattern requires a value")
+				fmt.Fprintln(stderr, "Usage: leedevkit coverage [--pattern <regex>] [--json]")
+				return 2
+			}
+			pattern = args[index+1]
+			index++
+		case "--json":
+			jsonOutput = true
+		default:
+			fmt.Fprintf(stderr, "unsupported coverage argument %q\n", args[index])
+			fmt.Fprintln(stderr, "Usage: leedevkit coverage [--pattern <regex>] [--json]")
+			return 2
+		}
+	}
 	providerConfig, err := resolveProviderForProject(root, environMap(os.Environ()))
 	if err != nil {
 		fmt.Fprintf(stderr, "invalid provider: %v\n", err)
@@ -127,24 +147,6 @@ func runCoverageCLI(args []string, root string, stdin io.Reader, stdout, stderr 
 		return 2
 	}
 	service := configuredServiceName(projectConfig, "go")
-	pattern := ""
-	jsonOutput := false
-	for index := 1; index < len(args); index++ {
-		switch args[index] {
-		case "--pattern":
-			if index+1 >= len(args) {
-				fmt.Fprintln(stderr, "--pattern requires a value")
-				return 2
-			}
-			pattern = args[index+1]
-			index++
-		case "--json":
-			jsonOutput = true
-		default:
-			fmt.Fprintf(stderr, "unsupported coverage argument %q\n", args[index])
-			return 2
-		}
-	}
 	coverageArgs, err := buildGoCoverageCommand(providerConfig.Compose, service, pattern, jsonOutput)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -215,6 +217,7 @@ func runMigrateCLI(args []string, root string, stdout, stderr io.Writer) int {
 	action, err := parseMigrationCommand(args)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
+		fmt.Fprintf(stderr, "Usage: leedevkit %s\n", args[0])
 		return 2
 	}
 	env := environMap(os.Environ())
@@ -252,6 +255,7 @@ func runDBQueryCLI(args []string, root string, stdout, stderr io.Writer) int {
 	sql, asJSON, err := parseDatabaseQueryArgs(args)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
+		fmt.Fprintln(stderr, "Usage: leedevkit db:query <SQL> [--json]")
 		return 2
 	}
 	env := environMap(os.Environ())

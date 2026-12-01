@@ -62,12 +62,16 @@ COMMAND="$1"
 shift
 case "$COMMAND" in
     help|--help|-h)
-        print_usage
-        exit 0
+        if [ "$#" -eq 0 ]; then
+            print_usage
+            exit 0
+        fi
         ;;
     version|--version|-v)
-        cat "$SCRIPT_DIR/VERSION"
-        exit 0
+        if [ "$#" -eq 0 ]; then
+            cat "$SCRIPT_DIR/VERSION"
+            exit 0
+        fi
         ;;
     *)
         ;;

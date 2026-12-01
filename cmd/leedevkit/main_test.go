@@ -7,11 +7,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/vkaylee/leedevkit/internal/config"
 	"github.com/vkaylee/leedevkit/internal/provider"
+	runplan "github.com/vkaylee/leedevkit/internal/run"
 )
 
 func TestRunHelp(t *testing.T) {
@@ -78,6 +80,343 @@ func TestRunVersionAliases(t *testing.T) {
 				t.Fatalf("version stderr = %q", stderr.String())
 			}
 		})
+	}
+}
+
+func TestForwardedArgsPreserveHelpAndSeparator(t *testing.T) {
+	args := []string{"--help", "", "two words"}
+	opts, err := parseExecArgs(append([]string{"exec", "service", "--"}, args...))
+	if err != nil || opts.Help || !slices.Equal(opts.Command, args) {
+		t.Fatalf("exec opts = %#v, err = %v", opts, err)
+	}
+	playwright, err := parsePlaywrightMCPArgs(append([]string{"--"}, args...))
+	if err != nil || playwright.Help || !slices.Equal(playwright.ExtraArgs, args) {
+		t.Fatalf("playwright opts = %#v, err = %v", playwright, err)
+	}
+	request, err := runplan.ParseCLI(append([]string{"run", "go", "--"}, args...))
+	if err != nil || !slices.Equal(request.Args, args) {
+		t.Fatalf("run request = %#v, err = %v", request, err)
+	}
+	helpToolReq, err := runplan.ParseCLI([]string{"run", "go", "--help"})
+	if err != nil || helpToolReq.Tool != "go" || !slices.Equal(helpToolReq.Args, []string{"--help"}) {
+		t.Fatalf("run go --help = %#v, err = %v", helpToolReq, err)
+	}
+	t.Run("dev exec forwards --help", func(t *testing.T) {
+		root := t.TempDir()
+		engine := filepath.Join(root, "fake-compose")
+		logPath := filepath.Join(root, "argv.log")
+		if err := os.WriteFile(engine, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$ARGV_LOG\"\nexit 0\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		cfg := "[container]\nprovider = \"fixture\"\n[container.providers.fixture]\ncli = [\"" + engine + "\"]\ncompose = [\"" + engine + "\"]\n"
+		if err := os.WriteFile(filepath.Join(root, "leedevkit.toml"), []byte(cfg), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Chdir(root)
+		t.Setenv("LEEDEVKIT_CONTAINER_PROVIDER", "fixture")
+		t.Setenv("ARGV_LOG", logPath)
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{"dev", "exec", "api", "--help"}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+			t.Fatalf("exit = %d, stdout = %q, stderr = %q", code, stdout.String(), stderr.String())
+		}
+		got, err := os.ReadFile(logPath)
+		if err != nil || !strings.Contains(string(got), "exec\napi\n--help\n") {
+			t.Fatalf("forwarded argv = %q, err = %v", got, err)
+		}
+	})
+}
+
+func TestLauncherPreservesTrailingArguments(t *testing.T) {
+	launcher, err := filepath.Abs(filepath.Join("..", "..", "bin", "leedevkit"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(launcher); err != nil {
+		t.Fatalf("missing launcher %s: %v", launcher, err)
+	}
+	root := t.TempDir()
+	fakeGo := filepath.Join(root, "fake-go")
+	logPath := filepath.Join(root, "launcher-argv.log")
+	if err := os.WriteFile(fakeGo, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$ARGV_LOG\"\nexit 42\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LEEDEVKIT_GO_BINARY", fakeGo)
+	t.Setenv("ARGV_LOG", logPath)
+	for _, args := range [][]string{
+		{"version", "--help"},
+		{"version", "--bad"},
+		{"--version", "extra"},
+		{"-v", "extra"},
+		{"--help", "--bad"},
+		{"help", "test"},
+	} {
+		t.Run(strings.Join(args, "/"), func(t *testing.T) {
+			if err := os.WriteFile(logPath, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command("bash", append([]string{launcher}, args...)...)
+			out, err := cmd.CombinedOutput()
+			if err == nil || cmd.ProcessState.ExitCode() != 42 {
+				t.Fatalf("launcher bypassed go binary: exit=%v out=%q", err, out)
+			}
+			got, readErr := os.ReadFile(logPath)
+			if readErr != nil || strings.TrimSpace(string(got)) != strings.Join(args, "\n") {
+				t.Fatalf("forwarded = %q, want %q, err = %v", got, strings.Join(args, "\n"), readErr)
+			}
+		})
+	}
+}
+
+func TestDatabaseQueryAcceptsSQLStartingWithComment(t *testing.T) {
+	sql := "-- comment\nSELECT 1"
+	got, asJSON, err := parseDatabaseQueryArgs([]string{"db:query", sql})
+	if err != nil || got != sql || asJSON {
+		t.Fatalf("sql = %q, json = %v, err = %v", got, asJSON, err)
+	}
+}
+
+func TestInfraInvalidFlagsPrintUsage(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module github.com/vkaylee/leedevkit\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"test", "infra", "--fix"}, strings.NewReader(""), &stdout, &stderr)
+	if code == 0 || !strings.Contains(stderr.String(), "Usage: leedevkit test infra") {
+		t.Fatalf("exit = %d, stdout = %q, stderr = %q", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestRunMalformedFlagsBeforeConfiguration(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	if err := os.WriteFile(filepath.Join(root, "leedevkit.toml"), []byte("invalid = ["), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		args  []string
+		usage string
+	}{
+		{[]string{"targets", "--bad"}, "targets"},
+		{[]string{"test", "all", "--bad"}, "test"},
+		{[]string{"test", ""}, "test"},
+		{[]string{"test", "all", "--pattern"}, "test"},
+		{[]string{"test", "--help", "--bad"}, "test"},
+		{[]string{"dev", "--help", "--bad"}, "dev"},
+		{[]string{"dev", "up", "--help", "--bad"}, "dev"},
+		{[]string{"mcp", "--help", "--bad"}, "mcp"},
+		{[]string{"mcp", "--stdio", "extra"}, "mcp"},
+		{[]string{"doctor", "--help", "--bad"}, "doctor"},
+		{[]string{"exec", "--help", "--bad"}, "exec"},
+		{[]string{"mcp", "playwright", "--help", "--bad"}, "mcp playwright"},
+		{[]string{"mcp", "playwright", "--endpoint=", "--build"}, "mcp playwright"},
+		{[]string{"mcp", "playwright", "--startup-timeout", "0"}, "mcp playwright"},
+		{[]string{"targets", "--help", "--bad"}, "targets"},
+		{[]string{"targets", "--json", "extra"}, "targets"},
+		{[]string{"skills", "--help", "--bad"}, "skills"},
+		{[]string{"skills", "list", "--help", "--bad"}, "skills"},
+		{[]string{"init", "--force", "extra"}, "init"},
+		{[]string{"generated", "--fix", "extra"}, "generated"},
+		{[]string{"update", "--help", "--bad"}, "update"},
+		{[]string{"update", "v1.2.3", "--help"}, "update"},
+		{[]string{"version", "--help", "--bad"}, "version"},
+		{[]string{"coverage", "--help", "--bad"}, "coverage"},
+		{[]string{"debug", "--help", "--bad"}, "debug"},
+		{[]string{"debug", "mcp", "--help", "--bad"}, "debug mcp"},
+		{[]string{"run", "--help", "--bad"}, "run"},
+		{[]string{"db:query", "SELECT 1", "extra"}, "db:query"},
+		{[]string{"coverage", "--pattern"}, "coverage"},
+		{[]string{"coverage", "--pattern", "--json"}, "coverage"},
+		{[]string{"exec", "--workdir", "--dev"}, "exec"},
+		{[]string{"exec", "", "true"}, "exec"},
+		{[]string{"dev", "migrate", "--dir", "--check"}, "dev migrate"},
+		{[]string{"mcp", "playwright", "--endpoint", "--build"}, "mcp playwright"},
+		{[]string{"debug", "mcp", "--environment", "--project-root", "--manifest", "file"}, "debug mcp"},
+		{[]string{"mcp", "playwright", "--bad"}, "mcp playwright"},
+		{[]string{"run", "--bad"}, "run"},
+		{[]string{"run", "bad-tool"}, "run"},
+		{[]string{"run", "--project"}, "run"},
+		{[]string{"run", "--project", "--pooler"}, "run"},
+	}
+	for _, tc := range cases {
+		t.Run(strings.Join(tc.args, "/"), func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := run(tc.args, strings.NewReader(""), &stdout, &stderr)
+			if code == 0 || !strings.Contains(strings.ToLower(stderr.String()), "usage: leedevkit "+tc.usage) {
+				t.Fatalf("exit = %d, stdout = %q, stderr = %q", code, stdout.String(), stderr.String())
+			}
+		})
+	}
+}
+
+func TestDevMigrateRejectsCheckWithUp(t *testing.T) {
+	for _, args := range [][]string{{"--check", "up"}, {"up", "--check"}} {
+		if opts, err := parseDevMigrateArgs(args); err == nil {
+			t.Fatalf("accepted %v: %#v", args, opts)
+		}
+	}
+}
+
+func TestRunDevInvalidArgumentsBeforeConfiguration(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	if err := os.WriteFile(filepath.Join(root, "leedevkit.toml"), []byte("invalid = ["), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cases := [][]string{
+		{"up", "extra"}, {"down", "extra"}, {"clean", "extra"}, {"ps", "extra"},
+		{"logs", "service", "extra"}, {"exec"}, {"restart", "--bad"},
+		{"watch", "--bad"}, {"migrate", "--bad"}, {"migrate", "--help", "--bad"},
+	}
+	for _, args := range cases {
+		t.Run(strings.Join(args, "/"), func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := run(append([]string{"dev"}, args...), strings.NewReader(""), &stdout, &stderr)
+			want := "usage: leedevkit dev " + args[0]
+			if code == 0 || !strings.Contains(strings.ToLower(stderr.String()), want) {
+				t.Fatalf("exit = %d, stdout = %q, stderr = %q, want %q", code, stdout.String(), stderr.String(), want)
+			}
+		})
+	}
+}
+
+func TestRunCommandHelpBeforeConfiguration(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	if err := os.WriteFile(filepath.Join(root, "leedevkit.toml"), []byte("invalid = ["), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", root)
+	cases := [][]string{
+		{"targets"}, {"run"}, {"coverage"}, {"migrate:run"}, {"migrate:revert"},
+		{"migrate:status"}, {"db:query"}, {"debug"}, {"debug", "mcp"},
+		{"test"}, {"exec"}, {"doctor"}, {"dev"}, {"mcp"}, {"skills"},
+		{"dev", "up"}, {"dev", "down"}, {"dev", "clean"}, {"dev", "ps"},
+		{"dev", "logs"}, {"dev", "exec"}, {"dev", "restart"}, {"dev", "watch"}, {"dev", "migrate"},
+		{"test", "all"}, {"mcp", "playwright"}, {"dev", "migrate", "status"},
+		{"skills", "list"}, {"skills", "add"}, {"skills", "remove"}, {"skills", "install"}, {"skills", "update"},
+	}
+	for _, prefix := range cases {
+		for _, flag := range []string{"--help", "-h"} {
+			t.Run(strings.Join(append(append([]string{}, prefix...), flag), "/"), func(t *testing.T) {
+				var stdout, stderr bytes.Buffer
+				code := run(append(append([]string{}, prefix...), flag), strings.NewReader(""), &stdout, &stderr)
+				want := "usage: leedevkit " + strings.Join(prefix, " ")
+				if code != 0 || !strings.Contains(strings.ToLower(stdout.String()), want) {
+					t.Fatalf("exit = %d, stdout = %q, stderr = %q; want %q", code, stdout.String(), stderr.String(), want)
+				}
+			})
+		}
+	}
+}
+
+func TestProtocolFlagsRejectExtraArguments(t *testing.T) {
+	for _, flag := range []string{"--plan-lifecycle", "--plan-run", "--plan-test", "--resolve-modes", "--resolve-test-targets", "--resolve-provider", "--plan-gates"} {
+		t.Run(flag, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			input := strings.NewReader("invalid JSON")
+			if code := run([]string{flag, "extra"}, input, &stdout, &stderr); code == 0 || !strings.Contains(stderr.String(), "Usage: leedevkit "+flag) || stdout.Len() != 0 || input.Len() != len("invalid JSON") {
+				t.Fatalf("exit = %d, stdout = %q, stderr = %q, remaining input = %d", code, stdout.String(), stderr.String(), input.Len())
+			}
+		})
+	}
+}
+
+func TestRunArgumentErrorsIncludeUsage(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Setenv("PATH", root)
+	t.Setenv("DEVKIT_HOME", filepath.Join(root, "global"))
+	t.Setenv("DEVKIT_LOCAL_PATH", filepath.Join(root, "missing"))
+	cases := []struct {
+		args  []string
+		usage string
+	}{
+		{[]string{"not-a-command"}, "usage: leedevkit <command>"},
+		{[]string{"--plan-lifecycle", "extra"}, "usage: leedevkit --plan-lifecycle"},
+		{[]string{"targets", "--bad"}, "usage: leedevkit targets"},
+		{[]string{"test"}, "usage: leedevkit test"},
+		{[]string{"test", "unknown-target"}, "usage: leedevkit test"},
+		{[]string{"exec", "--bad"}, "usage: leedevkit exec"},
+		{[]string{"doctor", "--bad"}, "usage: leedevkit doctor"},
+		{[]string{"dev", "bad"}, "usage: leedevkit dev"},
+		{[]string{"mcp", "bad"}, "usage: leedevkit mcp"},
+		{[]string{"skills", "remove"}, "usage: leedevkit skills remove"},
+		{[]string{"skills", "add", "url"}, "usage: leedevkit skills add"},
+		{[]string{"skills", "add", "url", "--version", ""}, "usage: leedevkit skills add"},
+		{[]string{"skills", "remove", ""}, "usage: leedevkit skills remove"},
+		{[]string{"skills", "bad"}, "usage: leedevkit skills"},
+		{[]string{"coverage", "--bad"}, "usage: leedevkit coverage"},
+		{[]string{"migrate:run", "--bad"}, "usage: leedevkit migrate:run"},
+		{[]string{"db:query"}, "usage: leedevkit db:query"},
+		{[]string{"debug", "bad"}, "usage: leedevkit debug"},
+		{[]string{"run"}, "usage: leedevkit run"},
+	}
+	for _, tc := range cases {
+		t.Run(strings.Join(tc.args, "/"), func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := run(tc.args, strings.NewReader(""), &stdout, &stderr)
+			if code == 0 || !strings.Contains(strings.ToLower(stderr.String()), tc.usage) {
+				t.Fatalf("exit = %d, stdout = %q, stderr = %q, want %q", code, stdout.String(), stderr.String(), tc.usage)
+			}
+		})
+	}
+}
+
+func TestRunSimpleCommandArgumentContract(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Setenv("DEVKIT_HOME", filepath.Join(root, "global"))
+	t.Setenv("DEVKIT_LOCAL_PATH", filepath.Join(root, "missing"))
+	t.Setenv("PATH", root)
+	for _, command := range []string{"version", "--version", "-v", "init", "generated", "sync:api", "fmt:infra"} {
+		for _, arg := range []string{"--help", "-h", "--unknown"} {
+			t.Run(command+"/"+arg, func(t *testing.T) {
+				var stdout, stderr bytes.Buffer
+				code := run([]string{command, arg}, strings.NewReader(""), &stdout, &stderr)
+				if arg == "--unknown" && code == 0 || arg != "--unknown" && code != 0 {
+					t.Fatalf("exit = %d, stdout = %q, stderr = %q", code, stdout.String(), stderr.String())
+				}
+				if !strings.Contains(strings.ToLower(stdout.String()+stderr.String()), "usage: leedevkit "+command) {
+					t.Fatalf("missing command usage: stdout = %q, stderr = %q", stdout.String(), stderr.String())
+				}
+				if _, err := os.Stat(filepath.Join(root, "leedevkit.toml")); !os.IsNotExist(err) {
+					t.Fatalf("project unexpectedly initialized: %v", err)
+				}
+			})
+		}
+	}
+}
+
+func TestRunUpdateHelpAndInvalidFlag(t *testing.T) {
+	t.Setenv("DEVKIT_HOME", filepath.Join(t.TempDir(), "global"))
+	t.Setenv("DEVKIT_LOCAL_PATH", filepath.Join(t.TempDir(), "missing"))
+	for _, command := range []string{"update", "upgrade"} {
+		for _, arg := range []string{"--help", "-h", "--unknown"} {
+			t.Run(command+"/"+arg, func(t *testing.T) {
+				var stdout, stderr bytes.Buffer
+				code := run([]string{command, arg}, strings.NewReader(""), &stdout, &stderr)
+				if arg == "--unknown" && code == 0 || arg != "--unknown" && code != 0 {
+					t.Fatalf("exit = %d, stdout = %q, stderr = %q", code, stdout.String(), stderr.String())
+				}
+				if !strings.Contains(strings.ToLower(stdout.String()+stderr.String()), "usage: leedevkit "+command+" [version]") {
+					t.Fatalf("missing usage: stdout = %q, stderr = %q", stdout.String(), stderr.String())
+				}
+				if _, err := os.Stat(os.Getenv("DEVKIT_HOME")); !os.IsNotExist(err) {
+					t.Fatalf("global home unexpectedly accessed: %v", err)
+				}
+			})
+		}
+	}
+}
+
+func TestRunUpdateRejectsEmptyVersion(t *testing.T) {
+	t.Setenv("DEVKIT_HOME", filepath.Join(t.TempDir(), "global"))
+	t.Setenv("DEVKIT_LOCAL_PATH", filepath.Join(t.TempDir(), "missing"))
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"update", ""}, strings.NewReader(""), &stdout, &stderr); code == 0 || !strings.Contains(stderr.String(), "usage: leedevkit update") {
+		t.Fatalf("exit = %d, stderr = %q", code, stderr.String())
 	}
 }
 

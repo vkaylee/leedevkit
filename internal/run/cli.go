@@ -27,7 +27,7 @@ func ParseCLI(args []string) (CLIRequest, error) {
 	for index < len(args) {
 		switch args[index] {
 		case "--project":
-			if index+1 >= len(args) {
+			if index+1 >= len(args) || args[index+1] == "" || strings.HasPrefix(args[index+1], "-") {
 				return CLIRequest{}, fmt.Errorf("--project requires a value")
 			}
 			request.Project = args[index+1]
@@ -36,6 +36,9 @@ func ParseCLI(args []string) (CLIRequest, error) {
 			request.Pooler = true
 			index++
 		default:
+			if strings.HasPrefix(args[index], "-") {
+				return CLIRequest{}, fmt.Errorf("unsupported run flag %q", args[index])
+			}
 			request.Tool = args[index]
 			request.Args = append([]string(nil), args[index+1:]...)
 			if len(request.Args) > 0 && request.Args[0] == "--" {
@@ -43,6 +46,9 @@ func ParseCLI(args []string) (CLIRequest, error) {
 			}
 			if request.Tool == "" {
 				return CLIRequest{}, fmt.Errorf("run tool is required")
+			}
+			if _, ok := toolSpecs[request.Tool]; !ok {
+				return CLIRequest{}, fmt.Errorf("unsupported run tool %q", request.Tool)
 			}
 			return request, nil
 		}

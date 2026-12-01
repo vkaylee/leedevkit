@@ -943,18 +943,17 @@ func parseTestCLIArgs(args []string, root string, projectConfig config.Project) 
 			if index+1 >= len(args[2:]) {
 				return flags, false, errors.New("--base-ref requires a value")
 			}
-			resolved, err := resolveBaseRef(root, args[index+3])
-			if err != nil {
-				return flags, false, err
+			if args[index+3] == "" || strings.HasPrefix(args[index+3], "-") {
+				return flags, false, errors.New("--base-ref requires a value")
 			}
-			flags.BaseRef = resolved
+			flags.BaseRef = args[index+3]
 			index++
 		case "--pattern":
 			if index+1 >= len(args[2:]) {
 				return flags, false, errors.New("--pattern requires a value")
 			}
 			flags.Pattern = args[index+3]
-			if flags.Pattern == "" {
+			if flags.Pattern == "" || strings.HasPrefix(flags.Pattern, "-") {
 				return flags, false, errors.New("--pattern requires a non-empty value")
 			}
 			index++
@@ -982,15 +981,31 @@ func parseTestCLIArgs(args []string, root string, projectConfig config.Project) 
 }
 
 func runTestCLI(args []string, root string, stdout, stderr io.Writer) int {
-	if len(args) > 1 && (args[1] == "--help" || args[1] == "-h") {
+	if len(args) == 3 && args[1] != "" && !strings.HasPrefix(args[1], "-") && (args[2] == "--help" || args[2] == "-h") {
+		fmt.Fprintf(stdout, "Usage: leedevkit test %s [flags]\n", args[1])
+		fmt.Fprintln(stdout, "Run 'leedevkit test --help' for available flags.")
+		return 0
+	}
+	if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") {
 		fmt.Fprintln(stdout, `Usage: leedevkit test <target> [flags]
 
 Flags: --build --lint-only --unit-only --e2e-only --coverage --skip-lint --skip-e2e --fix --base-ref <ref> --pattern <regex> --json-stream --json --quiet --failed-only --compact
 Run 'leedevkit targets' to inspect configured targets, services, and phases.`)
 		return 0
 	}
+	if len(args) > 1 && (args[1] == "" || strings.HasPrefix(args[1], "-")) {
+		fmt.Fprintf(stderr, "unsupported test target: %s\nUsage: leedevkit test <target> [flags]\n", args[1])
+		return 2
+	}
 	if len(args) < 2 {
 		fmt.Fprintln(stderr, "test target is required")
+		fmt.Fprintln(stderr, "Usage: leedevkit test <target> [flags]")
+		return 2
+	}
+	flags, quiet, err := parseTestCLIArgs(args, root, config.Project{})
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		fmt.Fprintln(stderr, "Usage: leedevkit test <target> [flags]")
 		return 2
 	}
 	projectConfig, configErr := config.Load(filepath.Join(root, "leedevkit.toml"))
@@ -1001,12 +1016,16 @@ Run 'leedevkit targets' to inspect configured targets, services, and phases.`)
 	configuredPlan := testplan.RequestFromConfig(args[1], projectConfig)
 	if len(configuredPlan.Services) == 0 && args[1] != "all" && !isInfraTarget(projectConfig, args[1]) {
 		fmt.Fprintf(stderr, "test target %q has no configured services\n", args[1])
+		fmt.Fprintln(stderr, "Usage: leedevkit test <target> [flags]\nRun 'leedevkit targets' to inspect configured targets.")
 		return 2
 	}
-	flags, quiet, err := parseTestCLIArgs(args, root, projectConfig)
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 2
+	flags.BuildPolicy = projectConfig.BuildPolicy
+	if flags.BaseRef != "" {
+		flags.BaseRef, err = resolveBaseRef(root, flags.BaseRef)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 2
+		}
 	}
 	testCtx, stopTest := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopTest()
@@ -1029,6 +1048,7 @@ Run 'leedevkit targets' to inspect configured targets, services, and phases.`)
 		}
 		if err := validateInfraFlags(args[2:]); err != nil {
 			fmt.Fprintln(stderr, err)
+			fmt.Fprintf(stderr, "Usage: leedevkit test %s [--build] [--lint-only|--unit-only] [--json|--json-stream|--quiet|--failed-only|--compact]\n", args[1])
 			return 2
 		}
 		sweepStaleTestProjects(testCtx, provider.Provider{CLI: []string{"docker"}, Capabilities: []string{"ps", "rm"}})

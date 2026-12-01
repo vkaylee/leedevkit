@@ -140,8 +140,17 @@ func handleProtocolJSON[Req any, Resp any](stdin io.Reader, stdout, stderr io.Wr
 }
 
 func dispatchProtocolFlag(args []string, stdin io.Reader, stdout, stderr io.Writer) (int, bool) {
-	if len(args) != 1 {
+	if len(args) == 0 {
 		return 0, false
+	}
+	if len(args) != 1 {
+		switch args[0] {
+		case "--plan-lifecycle", "--plan-run", "--plan-test", "--resolve-modes", "--resolve-test-targets", "--resolve-provider", "--plan-gates":
+			fmt.Fprintf(stderr, "Usage: leedevkit %s < input.json\n", args[0])
+			return 2, true
+		default:
+			return 0, false
+		}
 	}
 	switch args[0] {
 	case "--plan-lifecycle":

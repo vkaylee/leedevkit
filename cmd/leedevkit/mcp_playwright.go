@@ -109,6 +109,9 @@ func parsePlaywrightMCPArgs(args []string) (playwrightCLIOptions, error) {
 			break
 		}
 		if arg == "--help" || arg == "-h" {
+			if i+1 != len(args) {
+				return opts, fmt.Errorf("unexpected argument after %s", arg)
+			}
 			opts.Help = true
 			return opts, nil
 		}
@@ -124,9 +127,12 @@ func parsePlaywrightMCPArgs(args []string) (playwrightCLIOptions, error) {
 		flag, val, hasEq := strings.Cut(arg, "=")
 		nextVal := func() (string, error) {
 			if hasEq {
+				if val == "" {
+					return "", fmt.Errorf("%s requires a value", flag)
+				}
 				return val, nil
 			}
-			if i+1 >= len(args) {
+			if i+1 >= len(args) || args[i+1] == "" || strings.HasPrefix(args[i+1], "-") {
 				return "", fmt.Errorf("%s requires a value", flag)
 			}
 			i++
@@ -450,6 +456,7 @@ func runPlaywrightMCPWithRunner(args []string, stdin io.Reader, stdout, stderr i
 	opts, err := parsePlaywrightMCPArgs(args)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
+		fmt.Fprint(stderr, playwrightMCPUsage)
 		return 2
 	}
 	if opts.Help {

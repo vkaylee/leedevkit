@@ -35,6 +35,9 @@ func parseDevMigrateArgs(args []string) (devMigrateOptions, error) {
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--help", "-h":
+			if i+1 != len(args) {
+				return devMigrateOptions{}, fmt.Errorf("unexpected argument after %s", args[i])
+			}
 			opts.Help = true
 			return opts, nil
 		case "up", "status":
@@ -49,19 +52,19 @@ func parseDevMigrateArgs(args []string) (devMigrateOptions, error) {
 				opts.Action = "status"
 			}
 		case "--baseline":
-			if i+1 >= len(args) {
+			if i+1 >= len(args) || args[i+1] == "" || strings.HasPrefix(args[i+1], "-") {
 				return devMigrateOptions{}, fmt.Errorf("--baseline requires a migration filename")
 			}
 			opts.Baseline = args[i+1]
 			i++
 		case "--dir":
-			if i+1 >= len(args) {
+			if i+1 >= len(args) || args[i+1] == "" || strings.HasPrefix(args[i+1], "-") {
 				return devMigrateOptions{}, fmt.Errorf("--dir requires a directory path")
 			}
 			opts.Dir = args[i+1]
 			i++
 		case "--db-service":
-			if i+1 >= len(args) {
+			if i+1 >= len(args) || args[i+1] == "" || strings.HasPrefix(args[i+1], "-") {
 				return devMigrateOptions{}, fmt.Errorf("--db-service requires a compose service name")
 			}
 			opts.DBService = args[i+1]
@@ -69,6 +72,9 @@ func parseDevMigrateArgs(args []string) (devMigrateOptions, error) {
 		default:
 			return devMigrateOptions{}, fmt.Errorf("unsupported dev migrate argument %q", args[i])
 		}
+	}
+	if opts.Check && opts.Action == "up" {
+		return devMigrateOptions{}, fmt.Errorf("--check cannot be combined with up")
 	}
 	return opts, nil
 }

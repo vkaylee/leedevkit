@@ -43,18 +43,24 @@ func parseExecArgs(args []string) (execOptions, error) {
 		arg := args[index]
 		switch arg {
 		case "--help", "-h":
+			if index+1 != len(args) {
+				return execOptions{}, fmt.Errorf("unexpected argument after %s", arg)
+			}
 			opts.Help = true
 			return opts, nil
 		case "--dev":
 			opts.Dev = true
 			index++
 		case "-w", "--workdir":
-			if index+1 >= len(args) {
+			if index+1 >= len(args) || args[index+1] == "" || strings.HasPrefix(args[index+1], "-") {
 				return execOptions{}, fmt.Errorf("%s requires a value", arg)
 			}
 			opts.Workdir = args[index+1]
 			index += 2
 		default:
+			if arg == "" {
+				return execOptions{}, fmt.Errorf("exec requires a non-empty service")
+			}
 			if strings.HasPrefix(arg, "-") {
 				return execOptions{}, fmt.Errorf("unsupported exec flag %q", arg)
 			}
@@ -66,10 +72,8 @@ func parseExecArgs(args []string) (execOptions, error) {
 			if len(rest) == 0 {
 				return execOptions{}, fmt.Errorf("exec command is required after service %q", opts.Service)
 			}
-			for _, part := range rest {
-				if part == "" {
-					return execOptions{}, fmt.Errorf("exec command arguments must be non-empty")
-				}
+			if rest[0] == "" {
+				return execOptions{}, fmt.Errorf("exec command must be non-empty")
 			}
 			opts.Command = append([]string(nil), rest...)
 			return opts, nil
@@ -250,6 +254,7 @@ func runExecContext(ctx context.Context, args []string, root string, rawEnv []st
 	opts, err := parseExecArgs(args)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
+		fmt.Fprint(stderr, execUsage)
 		return 2
 	}
 	if opts.Help {

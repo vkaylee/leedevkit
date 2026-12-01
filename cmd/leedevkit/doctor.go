@@ -224,9 +224,13 @@ func pruneDoctorTestVolumesWithRunner(ctx context.Context, cli []string, run fun
 
 func runDoctorCLI(args []string, root string, stdout, stderr io.Writer) int {
 	var fix, pruneVolumes bool
-	for _, flag := range args[1:] {
+	for index, flag := range args[1:] {
 		switch flag {
 		case "--help", "-h":
+			if index+2 != len(args) {
+				fmt.Fprintln(stderr, "Usage: leedevkit doctor [--fix] [--prune-volumes]")
+				return 2
+			}
 			fmt.Fprintln(stdout, "Usage: leedevkit doctor [--fix] [--prune-volumes]")
 			return 0
 		case "--fix":
@@ -235,6 +239,7 @@ func runDoctorCLI(args []string, root string, stdout, stderr io.Writer) int {
 			pruneVolumes = true
 		default:
 			fmt.Fprintf(stderr, "unsupported doctor flag: %s\n", flag)
+			fmt.Fprintln(stderr, "Usage: leedevkit doctor [--fix] [--prune-volumes]")
 			return 2
 		}
 	}

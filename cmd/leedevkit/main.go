@@ -80,7 +80,7 @@ func parseDebugMCPArgs(args []string) (debugMCPOptions, error) {
 	}
 	options := debugMCPOptions{}
 	for index := 2; index < len(args); index++ {
-		if index+1 >= len(args) {
+		if index+1 >= len(args) || args[index+1] == "" || strings.HasPrefix(args[index+1], "-") {
 			return debugMCPOptions{}, fmt.Errorf("%s requires a value", args[index])
 		}
 		switch args[index] {
@@ -306,6 +306,7 @@ func runRunCLI(args []string, root string, stdout, stderr io.Writer) int {
 	request, err := runplan.ParseCLI(args)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
+		fmt.Fprintln(stderr, "Usage: leedevkit run [--project PROJECT] [--pooler] TOOL [args...]")
 		return 2
 	}
 	plan, err := runplan.ResolveContext(request, environMap(os.Environ()), root)
@@ -360,6 +361,7 @@ func runDebugCLI(args []string, defaultRoot string, stdin io.Reader, stdout, std
 	options, err := parseDebugMCPArgs(args)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
+		fmt.Fprintln(stderr, "Usage: leedevkit debug mcp --environment NAME --manifest PATH [--project-root PATH] [--compose-project NAME]")
 		return 2
 	}
 	root := options.ProjectRoot
@@ -421,14 +423,70 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if code, handled := dispatchProtocolFlag(args, stdin, stdout, stderr); handled {
 		return code
 	}
-	if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
+	if len(args) == 0 || len(args) == 1 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h") {
 		fmt.Fprint(stdout, usage)
 		return 0
+	}
+
+	if syntax, ok := map[string]string{
+		"version": "", "--version": "", "-v": "", "init": " [--force]",
+		"generated": " [--fix]", "sync:api": "", "fmt:infra": "",
+	}[args[0]]; ok {
+		if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") {
+			fmt.Fprintf(stdout, "Usage: leedevkit %s%s\n", args[0], syntax)
+			return 0
+		}
+		if len(args) > 1 && !(len(args) == 2 && (args[0] == "init" && args[1] == "--force" || args[0] == "generated" && args[1] == "--fix")) {
+			fmt.Fprintf(stderr, "usage: leedevkit %s%s\n", args[0], syntax)
+			return 2
+		}
+	}
+
+	if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") {
+		if syntax, ok := map[string]string{
+			"targets": " [--json]", "run": " [--project PROJECT] [--pooler] TOOL [args...]",
+			"coverage": " [--pattern <regex>] [--json]", "migrate:run": "", "migrate:revert": "",
+			"migrate:status": "", "db:query": " <SQL> [--json]", "debug": " mcp [flags]",
+		}[args[0]]; ok {
+			fmt.Fprintf(stdout, "Usage: leedevkit %s%s\n", args[0], syntax)
+			return 0
+		}
+	}
+	if len(args) == 3 && (args[2] == "--help" || args[2] == "-h") {
+		syntax := ""
+		switch args[0] + " " + args[1] {
+		case "debug mcp":
+			syntax = " --environment NAME --manifest PATH [--project-root PATH] [--compose-project NAME]"
+		case "skills list", "skills install", "skills update":
+			syntax = " "
+		case "skills add":
+			syntax = " <URL> --version <version>"
+		case "skills remove":
+			syntax = " <name>"
+		case "dev up", "dev down", "dev clean", "dev ps":
+			syntax = " "
+		case "dev logs", "dev watch":
+			syntax = " [service]"
+		case "dev exec":
+			syntax = " <service> [--] [cmd...]"
+		case "dev restart":
+			syntax = " <service> [--no-wait] [--timeout SECONDS]"
+		case "dev migrate":
+			syntax = " [up|status] [--check] [--baseline <file.sql>] [--dir <path>] [--db-service <svc>]"
+		}
+		if syntax != "" {
+			fmt.Fprintf(stdout, "Usage: leedevkit %s %s%s\n", args[0], args[1], strings.TrimRight(syntax, " "))
+			return 0
+		}
 	}
 
 	root := projectRootOrCWD()
 	switch args[0] {
 	case "targets":
+		if len(args) > 2 || len(args) == 2 && args[1] != "--json" {
+			fmt.Fprintln(stderr, "Usage: leedevkit targets [--json]")
+			return 2
+		}
 		projectConfig, err := config.Load(filepath.Join(root, "leedevkit.toml"))
 		if err != nil {
 			fmt.Fprintf(stderr, "invalid project config: %v\n", err)
@@ -449,6 +507,31 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "dev":
 		return runDevCLI(args, root, stdin, stdout, stderr)
 	case "skills":
+		const skillsUsage = "Usage: leedevkit skills list|add <URL> --version <version>|remove <name>|install|update"
+		if len(args) < 2 {
+			fmt.Fprintln(stderr, skillsUsage)
+			return 2
+		}
+		if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") {
+			fmt.Fprintln(stdout, skillsUsage)
+			return 0
+		}
+		if (args[1] == "list" || args[1] == "install" || args[1] == "update") && len(args) != 2 ||
+			args[1] == "remove" && (len(args) != 3 || args[2] == "" || strings.HasPrefix(args[2], "-")) ||
+			args[1] == "add" && (len(args) != 5 || args[2] == "" || strings.HasPrefix(args[2], "-") || args[3] != "--version" || args[4] == "" || strings.HasPrefix(args[4], "-")) ||
+			(args[1] != "list" && args[1] != "install" && args[1] != "update" && args[1] != "remove" && args[1] != "add") {
+			switch args[1] {
+			case "add":
+				fmt.Fprintln(stderr, "Usage: leedevkit skills add <URL> --version <version>")
+			case "remove":
+				fmt.Fprintln(stderr, "Usage: leedevkit skills remove <name>")
+			case "list", "install", "update":
+				fmt.Fprintf(stderr, "Usage: leedevkit skills %s\n", args[1])
+			default:
+				fmt.Fprintln(stderr, skillsUsage)
+			}
+			return 2
+		}
 		if len(args) == 2 && args[1] == "list" {
 			return runSkillsList(root, stdout, stderr)
 		}
@@ -472,7 +555,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "db:query":
 		return runDBQueryCLI(args, root, stdout, stderr)
 	case "mcp":
-		if len(args) >= 2 && (args[1] == "--help" || args[1] == "-h") {
+		if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") {
 			fmt.Fprintln(stdout, "Usage: leedevkit mcp --stdio | leedevkit mcp playwright [flags]")
 			return 0
 		}
@@ -498,7 +581,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "Project initialized.")
 		return 0
 	case "update", "upgrade":
-		if len(args) > 2 {
+		if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") {
+			fmt.Fprintf(stdout, "Usage: leedevkit %s [version]\n", args[0])
+			return 0
+		}
+		if len(args) > 2 || len(args) == 2 && (args[1] == "" || strings.HasPrefix(args[1], "-")) {
 			fmt.Fprintf(stderr, "usage: leedevkit %s [version]\n", args[0])
 			return 2
 		}
@@ -514,7 +601,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		warnLegacyProjectArtifacts(root, stderr)
 		return 0
 	default:
-		fmt.Fprintf(stderr, "Unknown command: %s\nRun 'leedevkit' without arguments for usage.\n", args[0])
+		fmt.Fprintf(stderr, "Unknown command: %s\n", args[0])
+		fmt.Fprint(stderr, usage)
 		return 1
 	}
 }
