@@ -4,6 +4,11 @@ All notable changes to LeeDevKit are recorded here. This changelog follows the K
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-01
+
+### Changed
+- Reject invalid or unexpected CLI arguments (including extra flags after `--help`/`-h`, invalid `version`/`--version`/`-v` trailing args, empty `update ""` versions, and flags missing values) with command-specific usage before loading project configuration or reading protocol stdin. Arguments formerly ignored by `init`, `generated`, `dev`, and `bin/leedevkit` now fail with exit code `2`; forwarded tool arguments (`exec`, `dev exec`, `run`, `mcp playwright --`, and `db:query` SQL comments starting with `-- `) keep their existing boundaries. `dev migrate --check up` and `dev migrate up --check` are rejected (use `status --check` instead). Retain `v0.18.0` if rollback is needed for automation relying on ignored trailing arguments.
+
 ## [0.18.0] - 2026-11-30
 
 ### Removed
