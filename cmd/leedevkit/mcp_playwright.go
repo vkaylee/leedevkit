@@ -381,6 +381,16 @@ func formatViewportGuidance(path string) (string, error) {
 }
 
 func playwrightAssetDir(projectRoot string) (string, error) {
+	if source := os.Getenv("DEVKIT_LOCAL_PATH"); source != "" {
+		if !filepath.IsAbs(source) {
+			source = filepath.Join(projectRoot, source)
+		}
+		candidate := filepath.Join(source, "container", "playwright-mcp")
+		if !fileExists(filepath.Join(candidate, "Dockerfile")) {
+			return "", fmt.Errorf("Playwright MCP Dockerfile not found in local devkit assets: %s", candidate)
+		}
+		return candidate, nil
+	}
 	if assetRoot, err := runtimeAssetRoot(); err == nil {
 		candidate := filepath.Join(assetRoot, "container", "playwright-mcp")
 		if fileExists(filepath.Join(candidate, "Dockerfile")) {
@@ -443,6 +453,37 @@ func buildPlaywrightContainerArgs(cli []string, containerName string, cfg playwr
 	)
 	args = append(args, cfg.ExtraArgs...)
 	return args
+}
+
+func ensurePlaywrightMCPImage(root string, stderr io.Writer) int {
+	projectConfig, err := config.Load(filepath.Join(root, "leedevkit.toml"))
+	if err != nil {
+		fmt.Fprintf(stderr, "init failed: invalid project config: %v\n", err)
+		return 2
+	}
+	env := environMap(os.Environ())
+	providerConfig, err := resolveProviderForProject(root, env)
+	if err != nil {
+		fmt.Fprintf(stderr, "init failed: invalid container provider: %v\n", err)
+		return 2
+	}
+	image := firstNonEmpty(env["PLAYWRIGHT_MCP_IMAGE"], projectConfig.PlaywrightMCP.Image, defaultPlaywrightMCPImage)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	args := append(append([]string{}, providerConfig.CLI...), "image", "inspect", image)
+	result := process.Run(ctx, process.Request{
+		Args: args, Dir: root, Stdout: io.Discard, Stderr: io.Discard, Timeout: playwrightInspectTimeout,
+	})
+	if ctx.Err() != nil {
+		fmt.Fprintln(stderr, "init interrupted while checking Playwright MCP image")
+		return 1
+	}
+	if result.ExitCode == 0 {
+		fmt.Fprintf(stderr, "Playwright MCP image ready: %s\n", image)
+		return 0
+	}
+	fmt.Fprintf(stderr, "Building Playwright MCP image: %s\n", image)
+	return runPlaywrightMCP([]string{"--build-only"}, nil, io.Discard, stderr, root)
 }
 
 func runPlaywrightMCP(args []string, stdin io.Reader, stdout, stderr io.Writer, root string) int {

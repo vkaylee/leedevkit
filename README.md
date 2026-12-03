@@ -22,6 +22,12 @@ The installer places the CLI under `${DEVKIT_HOME:-$HOME/.leedevkit}/current/bin
 
 `leedevkit init` sets up project configuration and AI context. Keep existing local files and custom content; review any proposed changes before accepting them. Initialization does not install a project-local CLI or runtime.
 
+Init also prepares the shared Playwright MCP image using the selected container provider:
+- Existing images are reused; missing images are built with Chrome included. The first build requires a working container engine and network access.
+- Image selection: `PLAYWRIGHT_MCP_IMAGE`, then `[mcp.playwright].image`, then the built-in default. No application endpoint is needed for this step.
+- Image preparation errors fail init; project files already created are preserved. Resolve the error and rerun `leedevkit init`.
+- No browser container stays running; browser containers start per MCP session.
+
 Commit `leedevkit.toml` and `leedevkit.lock` when they belong to the project. `leedevkit.lock` records skill pins. The CLI version is global, not pinned by `leedevkit.toml`; legacy `[devkit].version` entries are ignored and can be removed.
 
 `bootstrap.sh` is a legacy setup path. New setups use the global installer and `leedevkit init`.

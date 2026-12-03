@@ -578,6 +578,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "init failed: %v\n", err)
 			return 2
 		}
+		if code := ensurePlaywrightMCPImage(root, stderr); code != 0 {
+			return code
+		}
 		fmt.Fprintln(stderr, "Project initialized.")
 		return 0
 	case "update", "upgrade":
