@@ -22,7 +22,7 @@ import (
 
 const (
 	defaultPlaywrightMCPVersion     = "0.0.84"
-	defaultPlaywrightMCPImage       = "leedevkit-playwright-mcp:" + defaultPlaywrightMCPVersion
+	defaultPlaywrightMCPImage       = "leedevkit-playwright-mcp:" + defaultPlaywrightMCPVersion + "-chromium"
 	defaultPlaywrightLoginPath      = "/login"
 	defaultPlaywrightStartupTimeout = 15
 	defaultPlaywrightRequestTimeout = 45
@@ -440,7 +440,8 @@ func buildPlaywrightContainerArgs(cli []string, containerName string, cfg playwr
 		"--headless",
 		"--isolated",
 		"--no-sandbox",
-		"--browser=chrome",
+		"--browser=chromium",
+		"--executable-path=/usr/local/bin/leedevkit-browser",
 		"--caps=vision,pdf,devtools",
 		"--console-level=info",
 		"--snapshot-boxes",

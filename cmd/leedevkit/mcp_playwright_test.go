@@ -112,6 +112,8 @@ func TestParsePlaywrightMCPArgsAndResolution(t *testing.T) {
 	for _, want := range []string{
 		"docker run --rm -i --init --name leedevkit-pw-test --read-only --shm-size=256m",
 		"--network env-net",
+		"--browser=chromium",
+		"--executable-path=/usr/local/bin/leedevkit-browser",
 		"--allowed-hosts=override.local:8080",
 		"--allowed-origins=http://override.local:8080",
 		"--idle-timeout=0",

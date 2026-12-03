@@ -23,7 +23,7 @@ The installer places the CLI under `${DEVKIT_HOME:-$HOME/.leedevkit}/current/bin
 `leedevkit init` sets up project configuration and AI context. Keep existing local files and custom content; review any proposed changes before accepting them. Initialization does not install a project-local CLI or runtime.
 
 Init also prepares the shared Playwright MCP image using the selected container provider:
-- Existing images are reused; missing images are built with Chrome included. The first build requires a working container engine and network access.
+- Existing images are reused; missing images are built with Chromium Headless Shell, available for Linux amd64 and arm64 containers. The first build requires a working container engine and network access. The default image is `leedevkit-playwright-mcp:0.0.84-chromium`; custom images must provide `/usr/local/bin/leedevkit-browser` or override `--executable-path` through `extra_args`.
 - Image selection: `PLAYWRIGHT_MCP_IMAGE`, then `[mcp.playwright].image`, then the built-in default. No application endpoint is needed for this step.
 - Image preparation errors fail init; project files already created are preserved. Resolve the error and rerun `leedevkit init`.
 - No browser container stays running; browser containers start per MCP session.

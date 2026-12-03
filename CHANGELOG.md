@@ -8,6 +8,7 @@ All notable changes to LeeDevKit are recorded here. This changelog follows the K
 
 ### Fixed
 - Preserve upstream Playwright MCP initialization instructions and append LeeDevKit guidance after them instead of replacing them.
+- Use Chromium Headless Shell instead of branded Chrome in the Playwright MCP image so native arm64 image builds do not hit Chrome's unsupported-platform installer. The new default tag is `leedevkit-playwright-mcp:0.0.84-chromium`, preventing reuse of older Chrome images. Custom images must provide `/usr/local/bin/leedevkit-browser` or override `--executable-path` through `extra_args`. Native arm64 browser execution has not been verified in this release environment.
 
 ### Changed
 - `leedevkit init` now prepares the shared Playwright MCP browser image through the selected container provider, building only when the selected image is missing. The first build requires a running container engine and network access; initialization fails if image preparation fails, preserving project files for a retry. Browser containers remain per MCP session, not persistent background services. Configure the container provider before retrying init; retain or reinstall `v0.19.0` if initialization without a container engine is required. No project data migration is needed.
