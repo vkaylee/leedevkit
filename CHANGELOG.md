@@ -4,6 +4,14 @@ All notable changes to LeeDevKit are recorded here. This changelog follows the K
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-03
+
+### Fixed
+- Preserve upstream Playwright MCP initialization instructions and append LeeDevKit guidance after them instead of replacing them.
+
+### Changed
+- `leedevkit init` now prepares the shared Playwright MCP browser image through the selected container provider, building only when the selected image is missing. The first build requires a running container engine and network access; initialization fails if image preparation fails, preserving project files for a retry. Browser containers remain per MCP session, not persistent background services. Configure the container provider before retrying init; retain or reinstall `v0.19.0` if initialization without a container engine is required. No project data migration is needed.
+
 ## [0.19.0] - 2026-12-01
 
 ### Changed
