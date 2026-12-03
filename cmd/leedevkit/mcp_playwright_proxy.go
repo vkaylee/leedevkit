@@ -267,7 +267,11 @@ func (s *playwrightProxyState) handleResponseLine(raw []byte) {
 		s.startupCh = nil
 		s.armIdle()
 		if s.opts.Instructions != "" {
-			resMap["instructions"] = s.opts.Instructions
+			instructions := s.opts.Instructions
+			if upstream, ok := resMap["instructions"].(string); ok && upstream != "" {
+				instructions = upstream + "\n\n" + instructions
+			}
+			resMap["instructions"] = instructions
 			modified = true
 		}
 	}

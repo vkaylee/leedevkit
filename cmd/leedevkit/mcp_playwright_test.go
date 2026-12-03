@@ -447,6 +447,48 @@ func helperCommand(t *testing.T, mode string) []string {
 	return []string{exe, "-test.run=^TestPlaywrightProxyHelperProcess$"}
 }
 
+func TestPlaywrightProxyPreservesUpstreamInstructions(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		upstream string
+		local    string
+		want     string
+	}{
+		{"append", "Upstream browser guidance", "LeeDevKit policy", "Upstream browser guidance\n\nLeeDevKit policy"},
+		{"empty upstream", "", "LeeDevKit policy", "LeeDevKit policy"},
+		{"empty local", "Upstream browser guidance", "", "Upstream browser guidance"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout bytes.Buffer
+			state := playwrightProxyState{
+				opts:          playwrightProxyOptions{Stdout: &stdout, Instructions: tc.local},
+				pending:       map[string]struct{}{"1": {}},
+				initializeIDs: map[string]struct{}{"1": {}},
+			}
+			raw, err := json.Marshal(map[string]any{
+				"jsonrpc": "2.0", "id": 1,
+				"result": map[string]any{"instructions": tc.upstream, "protocolVersion": "2024-11-05"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			state.handleResponseLine(append(raw, '\n'))
+			var response struct {
+				Result struct {
+					Instructions    string `json:"instructions"`
+					ProtocolVersion string `json:"protocolVersion"`
+				} `json:"result"`
+			}
+			if err := json.Unmarshal(stdout.Bytes(), &response); err != nil {
+				t.Fatal(err)
+			}
+			if response.Result.Instructions != tc.want || response.Result.ProtocolVersion != "2024-11-05" {
+				t.Fatalf("unexpected initialize result: %+v", response.Result)
+			}
+		})
+	}
+}
+
 func TestServePlaywrightStdioProxyInjectsInstructionsAndHandlesLargePayload(t *testing.T) {
 	input := strings.NewReader(
 		`{"jsonrpc":"2.0","id":1,"method":"initialize"}` + "\n" +
