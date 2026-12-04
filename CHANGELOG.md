@@ -4,6 +4,14 @@ All notable changes to LeeDevKit are recorded here. This changelog follows the K
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-04
+
+### Added
+- Playwright MCP `secrets_file` configuration, `--secrets-file`, and `PLAYWRIGHT_MCP_SECRETS_FILE` override (CLI > environment > TOML). Private dotenv files outside the project are mounted read-only and passed to native Playwright secret substitution, allowing agents to select development accounts by secret name without reading passwords. Role switches still close the isolated browser and sign in again. Files must be owner-readable with no group/other permissions; secret redaction is not a security boundary.
+
+### Operations
+- Follow the README walkthrough to create the private dotenv file, map test roles to secret names, configure paths, and verify role switching. No migration is required for existing configurations without `secrets_file`. Native substitution avoids plaintext in ordinary agent inputs but is not a security boundary; use only approved development/test credentials. Browser login and role isolation were verified on Linux amd64, not native macOS/arm64 or remote/rootless container engines. To roll back, remove the optional `secrets_file` setting and its overrides, then run `leedevkit update v0.20.0`; revoke test credentials separately if needed.
+
 ## [0.20.0] - 2026-12-03
 
 ### Fixed

@@ -270,6 +270,7 @@ login_path = "/signin"
 network = "leedevkit-dev_dev_frontend"
 viewports = "config/ui-viewports.json"
 accounts_doc = "docs/dev-accounts.md"
+secrets_file = " /private/playwright.env "
 image = "custom/playwright:1"
 startup_timeout = 20
 request_timeout = 60
@@ -286,7 +287,7 @@ extra_args = ["--console-level=warning"]
 	pw := got.PlaywrightMCP
 	if pw.Endpoint != "http://caddy" || pw.LoginPath != "/signin" || pw.Network != "leedevkit-dev_dev_frontend" ||
 		pw.Viewports != "config/ui-viewports.json" || pw.AccountsDoc != "docs/dev-accounts.md" || pw.Image != "custom/playwright:1" ||
-		pw.StartupTimeout != 20 || pw.RequestTimeout != 60 || pw.SessionIdleTimeout != 600 ||
+		pw.SecretsFile != "/private/playwright.env" || pw.StartupTimeout != 20 || pw.RequestTimeout != 60 || pw.SessionIdleTimeout != 600 ||
 		!reflect.DeepEqual(pw.ExtraArgs, []string{"--console-level=warning"}) {
 		t.Fatalf("unexpected playwright config: %#v", pw)
 	}

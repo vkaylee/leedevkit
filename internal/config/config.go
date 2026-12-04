@@ -45,6 +45,7 @@ type PlaywrightMCP struct {
 	Network            string   `toml:"network"`
 	Viewports          string   `toml:"viewports"`
 	AccountsDoc        string   `toml:"accounts_doc"`
+	SecretsFile        string   `toml:"secrets_file"`
 	Image              string   `toml:"image"`
 	StartupTimeout     int      `toml:"startup_timeout"`
 	RequestTimeout     int      `toml:"request_timeout"`
@@ -328,6 +329,7 @@ func loadPlaywrightConfig(project *Project, cfg PlaywrightMCP) error {
 	project.PlaywrightMCP.Network = strings.TrimSpace(cfg.Network)
 	project.PlaywrightMCP.Viewports = strings.TrimSpace(cfg.Viewports)
 	project.PlaywrightMCP.AccountsDoc = strings.TrimSpace(cfg.AccountsDoc)
+	project.PlaywrightMCP.SecretsFile = strings.TrimSpace(cfg.SecretsFile)
 	project.PlaywrightMCP.Image = strings.TrimSpace(cfg.Image)
 	project.PlaywrightMCP.ExtraArgs = append([]string(nil), cfg.ExtraArgs...)
 	return nil

@@ -120,6 +120,16 @@ build_policy = "once"
 # network = "leedevkit-dev_dev_frontend"
 # viewports = "config/ui-viewports.json"
 # accounts_doc = "docs/dev-accounts.md"
+# Keep only role/account mappings and secret names (EDITOR_PASSWORD) in accounts_doc.
+# Private dotenv file outside the project; absolute or relative to project root.
+# CLI override: --secrets-file; environment override: PLAYWRIGHT_MCP_SECRETS_FILE.
+# secrets_file = "/absolute/private/path/playwright.env"
+# Create/manage this file yourself using an approved secret source, chmod 600.
+# Mounted read-only; native Playwright --secrets substitutes names in browser_type
+# and browser_fill_form. Do not read secret values into agent context.
+# Switch roles with browser_close, then log in again and verify account/role.
+# Authentication failure: stop; do not create accounts or reset passwords.
+# Redaction is not a security boundary; do not use production credentials.
 # startup_timeout = 15
 # request_timeout = 45
 # session_idle_timeout = 300

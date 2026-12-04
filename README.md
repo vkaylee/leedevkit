@@ -60,6 +60,122 @@ The installer does not modify shell startup files or the parent shell. Add the f
 export PATH="${DEVKIT_HOME:-$HOME/.leedevkit}/current/bin:$PATH"
 ```
 
+### Playwright accounts and secrets
+
+Use dedicated, existing development/test accounts. LeeDevKit does not create accounts or store passwords in `leedevkit.toml`. The project records role/account mappings and secret **names**; a private dotenv file holds their values.
+
+#### 1. Create a private file outside the project
+
+Run these commands yourself in a terminal, not through an agent. Replace `my-project` with a distinct name for this project/environment and make sure the directory is outside the project checkout:
+
+```bash
+mkdir -p "$HOME/.config/leedevkit/my-project"
+chmod 700 "$HOME/.config/leedevkit/my-project"
+(umask 077; set -C; : > "$HOME/.config/leedevkit/my-project/playwright.env")
+```
+
+The last command creates an empty file with owner-only permissions. It intentionally fails if the file already exists: keep the existing file and edit it, do not truncate or recreate it. Use a location accessible to the container engine; on WSL, prefer the Linux filesystem rather than a Windows-mounted directory with different permission semantics.
+
+Open the file in your own local editor. Enter credentials from your approved secret source; do not paste real values into chat, shell commands, or agent tool calls. Example structure below uses placeholders, not working credentials:
+
+```dotenv
+EDITOR_USERNAME='replace-with-editor-username'
+EDITOR_PASSWORD='replace-with-editor-password'
+VIEWER_USERNAME='replace-with-viewer-username'
+VIEWER_PASSWORD='replace-with-viewer-password'
+```
+
+Keep every value non-empty and each key unique. Names are case-sensitive. These values must match accounts already provisioned in the target application. Do not reuse production credentials.
+
+**Quoting:** this file is parsed as dotenv, not as a shell script. Do not `source` it. Quote values containing spaces or `#` so comments/whitespace do not change the credential. Choose quotes that do not occur in the value:
+
+```dotenv
+# Illustrative strings only; do not use these as credentials.
+SINGLE_QUOTED='example with #, $, spaces and "double quotes"'
+DOUBLE_QUOTED="example with 'single quotes'"
+BACKTICK_QUOTED=`example with 'single' and "double" quotes`
+```
+
+Double-quoted dotenv values interpret `\n` and `\r`; use single quotes or backticks when those sequences must remain literal. Shell escaping such as `\'` is not a general dotenv escape mechanism. For values containing all three quote delimiters or actual line breaks, use an approved secret manager's compatible dotenv export and verify its format, or provision a dedicated test password without those characters. Parser behavior comes from [dotenv](https://github.com/motdotla/dotenv#what-rules-does-the-parsing-engine-follow).
+
+After saving, restore/check permissions without printing the contents:
+
+```bash
+chmod 600 "$HOME/.config/leedevkit/my-project/playwright.env"
+ls -l "$HOME/.config/leedevkit/my-project/playwright.env"
+```
+
+Expected file permissions: `-rw-------`. Keep this file outside Git, build contexts, and uploaded test artifacts; make sure your editor does not create plaintext backups in the project.
+
+#### 2. Document accounts using names only
+
+Create `docs/dev-accounts.md` in the project, for example:
+
+```markdown
+# Development test accounts
+
+| Account ID | Role | Username secret | Password secret | Purpose |
+|---|---|---|---|---|
+| editor-primary | editor | EDITOR_USERNAME | EDITOR_PASSWORD | Test editing permissions |
+| viewer-primary | viewer | VIEWER_USERNAME | VIEWER_PASSWORD | Test read-only restrictions |
+
+Select the least-privileged account matching the scenario.
+Close the browser before switching roles; sign in again and verify identity/role.
+Stop on authentication failure; do not create accounts or reset passwords.
+```
+
+This document may be committed because it contains no credential values. Role labels describe expected accounts; they do not grant or prove application permissions.
+
+#### 3. Point project configuration at the file
+
+Add these keys to the existing `[mcp.playwright]` table in `leedevkit.toml` (do not create a duplicate table):
+
+```toml
+[mcp.playwright]
+endpoint = "http://app.local"
+accounts_doc = "docs/dev-accounts.md"
+secrets_file = "/absolute/private/path/playwright.env"
+```
+
+Replace the endpoint and secret-file path with your actual values. To find the absolute path, run `printf '%s\n' "$HOME/.config/leedevkit/my-project/playwright.env"` in your own terminal and copy the result into TOML. TOML paths do **not** expand `~`, `$HOME`, or `${VAR}`. Relative paths resolve from the project root; symlinks resolve before validation, and the resolved secret file must remain outside the project. Paths containing commas, double quotes, or line breaks are rejected because they cannot be passed in the supported bind-mount syntax.
+
+Override order: CLI `--secrets-file` > `PLAYWRIGHT_MCP_SECRETS_FILE` > TOML. For a terminal override, shell expansion works before LeeDevKit receives the path:
+
+```bash
+leedevkit mcp playwright --secrets-file "$HOME/.config/leedevkit/my-project/playwright.env"
+```
+
+This command starts a stdio MCP server; it is not a standalone login check. Normally the MCP client launches it. Restart/reconnect that client's Playwright MCP server after changing the secret file, its path, or account mappings so the runtime reloads them. Image-only builds do not require the credentials file. The selected container engine must be able to bind-mount the resolved host path; a remote engine does not automatically receive local files.
+
+#### 4. Verify login and role switching
+
+LeeDevKit checks file type, location, and permissions without reading its contents, then mounts it read-only at `/run/secrets/playwright.env` and supplies native Playwright `--secrets`. Agents pass an exact secret name as `browser_type.text` or a `browser_fill_form` textbox field value. For example, fill the password with the literal name `EDITOR_PASSWORD`, not its value; Playwright substitutes the credential internally. Username fields can use the same mechanism.
+
+Ask the agent to perform this check against the development application:
+
+1. Read `accounts_doc`, select the editor account, open the login page, and sign in using the documented secret names.
+2. Verify the signed-in account and its effective role using the application's UI; test one editor-only action.
+3. Call `browser_close`, reopen the login page, and sign in using the viewer secret names.
+4. Verify viewer identity and that the same editor-only action is denied. Do not inspect cookies or storage tokens to establish identity.
+
+The isolated context discards the old session on `browser_close`; no browser state is persisted. Authentication failures must not trigger account creation or password resets. Upstream tests cover substitution in [form/type input and selected redacted outputs](https://github.com/microsoft/playwright/blob/018adb570c757898e7035f23e29ebb689d1d6ead/tests/mcp/secrets.spec.ts), not every possible disclosure channel.
+
+#### Troubleshooting
+
+| Symptom | Action |
+|---|---|
+| `--secrets-file` is unknown | Use a LeeDevKit build/release containing this feature. In this source checkout, run `scripts/build-local.sh` and then `./leedevkit mcp playwright ...`; building locally does not update the global CLI. |
+| File is missing, is a directory, or resolves inside the project | Correct the path to an existing private regular file outside the checkout; check symlink targets. |
+| Owner-only permission check fails | Run `chmod 600` on the private file; check filesystem permission support. Do not make it world-readable to fix container access. |
+| Bind mount fails or runtime cannot read the file | Check the selected engine's host, file-sharing configuration, ownership, and rootless UID mapping. Remote engines need their own approved provisioning; local path validation alone cannot establish remote access. |
+| Literal `EDITOR_PASSWORD` is typed or authentication fails | Unknown or empty secret names become literal input upstream. In your own editor, check exact spelling, non-empty values, quoting, account validity, and environment. Do not ask the agent to dump the file. |
+| Previous credential still appears to be in use | Restart/reconnect the MCP server to reload the secret file; close the browser and sign in again. |
+| Viewer still has editor access | Stop the test; verify context was closed and inspect application-side account/role configuration. Do not treat a role label in the document as authorization evidence. |
+
+LeeDevKit does not validate dotenv contents or account correctness before startup; successful file validation is not proof of successful login.
+
+**Security scope:** this protects against accidentally copying plaintext credentials into ordinary tool calls and responses, not against a hostile agent, compromised application, or local user with access to the runtime. The MCP process receives every secret in the supplied file; provision only dedicated development/test accounts needed for that project. Read-only mounts prevent container writes, not reads. Upstream secret redaction is not a security boundary and does not guarantee coverage of images, traces, transformed values, or every output. Harness permissions remain authoritative; never use this feature to bypass denied credential access. Project operators own secret provisioning, rotation, account permissions, and approval of this residual risk; reassess when exposing the runtime to new clients or enabling additional tools. No keychain, credential creation, or persistent browser state is added.
+
 ## Migrating existing projects
 
 1. Back up uncommitted and untracked project data, including `.leedevkit/skills.d/`, `.venv`, wrappers, custom rules and `leedevkit.lock`. Record the current working tree and executable version.

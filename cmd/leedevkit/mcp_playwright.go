@@ -45,7 +45,8 @@ Flags:
   --login-path PATH              Initial login path appended to endpoint (default: /login)
   --network NAME                 Container network to attach
   --viewports PATH               Path to viewport manifest JSON injected into instructions
-  --accounts-doc PATH            Repository-relative doc listing dev roles and accounts
+  --accounts-doc PATH            Repository-relative doc listing dev roles and secret names
+  --secrets-file PATH            Private dotenv file outside project, mounted read-only
   --image REF                    Override Playwright MCP container image
   --startup-timeout SECS         Max seconds waiting for MCP initialize (default: 15)
   --request-timeout SECS         Max seconds waiting for a pending request (default: 45)
@@ -61,6 +62,7 @@ type playwrightCLIOptions struct {
 	Network            string
 	Viewports          string
 	AccountsDoc        string
+	SecretsFile        string
 	Image              string
 	StartupTimeout     int
 	RequestTimeout     int
@@ -79,6 +81,7 @@ type playwrightRuntimeConfig struct {
 	NetworkDerived     bool
 	Image              string
 	Instructions       string
+	SecretsFile        string
 	StartupTimeout     time.Duration
 	RequestTimeout     time.Duration
 	SessionIdleTimeout time.Duration
@@ -169,6 +172,12 @@ func parsePlaywrightMCPArgs(args []string) (playwrightCLIOptions, error) {
 				return opts, err
 			}
 			opts.AccountsDoc = v
+		case "--secrets-file":
+			v, err := nextVal()
+			if err != nil {
+				return opts, err
+			}
+			opts.SecretsFile = v
 		case "--image":
 			v, err := nextVal()
 			if err != nil {
@@ -316,6 +325,14 @@ func resolvePlaywrightMCPRuntime(root string, projectConfig config.Project, opts
 		}
 		instructions += fmt.Sprintf(" Read %s for test roles and development accounts; select the least-privileged role matching the scenario.", filepath.ToSlash(cleanDoc))
 	}
+	secretsPath := firstNonEmpty(opts.SecretsFile, env["PLAYWRIGHT_MCP_SECRETS_FILE"], cfg.SecretsFile)
+	if secretsPath != "" {
+		result.SecretsFile, err = resolvePlaywrightSecretsFile(root, secretsPath)
+		if err != nil {
+			return result, err
+		}
+		instructions += " Use secret names from the accounts document as the exact values in browser_fill_form or text in browser_type; Playwright substitutes credentials internally. Never read or print the secrets file or resolve secret values yourself. Verify the authenticated account and role before testing. Do not create accounts or reset passwords when authentication fails; stop and report the failure. Secret redaction is a convenience, not a security boundary."
+	}
 	viewportsPath := firstNonEmpty(opts.Viewports, env["PLAYWRIGHT_MCP_VIEWPORTS"], cfg.Viewports)
 	if viewportsPath != "" {
 		if !filepath.IsAbs(viewportsPath) {
@@ -329,6 +346,37 @@ func resolvePlaywrightMCPRuntime(root string, projectConfig config.Project, opts
 	}
 	result.Instructions = instructions
 	return result, nil
+}
+
+func resolvePlaywrightSecretsFile(root, path string) (string, error) {
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(root, path)
+	}
+	path, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", errors.New("Playwright secrets_file must reference an existing private regular file outside the project")
+	}
+	path, err = filepath.Abs(path)
+	if err != nil || strings.ContainsAny(path, ",\"\r\n") {
+		return "", errors.New("Playwright secrets_file has an unsupported mount path")
+	}
+	canonicalRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", errors.New("cannot resolve project root for Playwright secrets_file")
+	}
+	canonicalRoot, err = filepath.Abs(canonicalRoot)
+	if err != nil {
+		return "", errors.New("cannot resolve project root for Playwright secrets_file")
+	}
+	rel, err := filepath.Rel(canonicalRoot, path)
+	if err != nil || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))) {
+		return "", errors.New("Playwright secrets_file must be outside the project; accounts_doc must contain secret names only")
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 || info.Mode().Perm()&0o400 == 0 {
+		return "", errors.New("Playwright secrets_file must be a regular file readable only by its owner (chmod 600)")
+	}
+	return path, nil
 }
 
 func formatViewportGuidance(path string) (string, error) {
@@ -435,6 +483,9 @@ func buildPlaywrightContainerArgs(cli []string, containerName string, cfg playwr
 	if cfg.Network != "" {
 		args = append(args, "--network", cfg.Network)
 	}
+	if cfg.SecretsFile != "" {
+		args = append(args, "--mount", "type=bind,source="+cfg.SecretsFile+",target=/run/secrets/playwright.env,readonly")
+	}
 	args = append(args,
 		cfg.Image,
 		"--headless",
@@ -453,6 +504,9 @@ func buildPlaywrightContainerArgs(cli []string, containerName string, cfg playwr
 		"--idle-timeout=0",
 	)
 	args = append(args, cfg.ExtraArgs...)
+	if cfg.SecretsFile != "" {
+		args = append(args, "--secrets=/run/secrets/playwright.env")
+	}
 	return args
 }
 
