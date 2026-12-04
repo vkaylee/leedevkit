@@ -23,6 +23,8 @@ type playwrightProxyOptions struct {
 	Stdout             io.Writer
 	Stderr             io.Writer
 	Instructions       string
+	ArtifactDir        string
+	ArtifactNamespace  string
 	StartupTimeout     time.Duration
 	RequestTimeout     time.Duration
 	SessionIdleTimeout time.Duration
@@ -60,12 +62,23 @@ func parseJSONRPCMessages(line []byte) ([]map[string]any, bool) {
 	if len(trimmed) == 0 {
 		return nil, false
 	}
+	decode := func(value any) error {
+		decoder := json.NewDecoder(bytes.NewReader(trimmed))
+		decoder.UseNumber()
+		if err := decoder.Decode(value); err != nil {
+			return err
+		}
+		if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
+			return errors.New("expected one JSON value")
+		}
+		return nil
+	}
 	var single map[string]any
-	if err := json.Unmarshal(trimmed, &single); err == nil && single != nil {
+	if err := decode(&single); err == nil && single != nil {
 		return []map[string]any{single}, false
 	}
 	var batch []map[string]any
-	if err := json.Unmarshal(trimmed, &batch); err == nil && len(batch) > 0 {
+	if err := decode(&batch); err == nil && len(batch) > 0 {
 		return batch, true
 	}
 	return nil, false
@@ -123,28 +136,31 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 }
 
 type playwrightProxyState struct {
-	opts          playwrightProxyOptions
-	grace         time.Duration
-	cmd           *exec.Cmd
-	childStdin    io.WriteCloser
-	initialized   bool
-	terminating   bool
-	timedOut      bool
-	stdinClosed   bool
-	cleanupRan    bool
-	pending       map[string]struct{}
-	initializeIDs map[string]struct{}
-	toolIDs       map[string]struct{}
-	startupTimer  *time.Timer
-	requestTimer  *time.Timer
-	idleTimer     *time.Timer
-	eofTimer      *time.Timer
-	killTimer     *time.Timer
-	startupCh     <-chan time.Time
-	requestCh     <-chan time.Time
-	idleCh        <-chan time.Time
-	eofCh         <-chan time.Time
-	killCh        <-chan time.Time
+	opts            playwrightProxyOptions
+	grace           time.Duration
+	cmd             *exec.Cmd
+	childStdin      io.WriteCloser
+	initialized     bool
+	terminating     bool
+	timedOut        bool
+	stdinClosed     bool
+	cleanupRan      bool
+	pending         map[string]struct{}
+	initializeIDs   map[string]struct{}
+	toolIDs         map[string]struct{}
+	artifactCalls   map[string]string
+	artifacts       map[string]playwrightArtifact
+	responseBatches map[string]*playwrightResponseBatch
+	startupTimer    *time.Timer
+	requestTimer    *time.Timer
+	idleTimer       *time.Timer
+	eofTimer        *time.Timer
+	killTimer       *time.Timer
+	startupCh       <-chan time.Time
+	requestCh       <-chan time.Time
+	idleCh          <-chan time.Time
+	eofCh           <-chan time.Time
+	killCh          <-chan time.Time
 }
 
 func (s *playwrightProxyState) closeChildStdin() {
@@ -209,6 +225,43 @@ func (s *playwrightProxyState) handleRequestLine(raw []byte) {
 	if s.terminating {
 		return
 	}
+	if s.opts.ArtifactDir != "" {
+		msgs, batch := parseJSONRPCMessages(raw)
+		if len(msgs) > 0 {
+			if batch {
+				group := &playwrightResponseBatch{}
+				if s.responseBatches == nil {
+					s.responseBatches = map[string]*playwrightResponseBatch{}
+				}
+				for _, msg := range msgs {
+					if id, ok := canonicalMessageID(msg); ok {
+						group.remaining++
+						s.responseBatches[id] = group
+					}
+				}
+			}
+			forward := make([]map[string]any, 0, len(msgs))
+			for _, msg := range msgs {
+				if !s.artifactRequest(msg) {
+					forward = append(forward, msg)
+				} else if s.initialized {
+					s.armIdle()
+				}
+			}
+			if len(forward) == 0 {
+				return
+			}
+			var payload any = forward[0]
+			if batch {
+				payload = forward
+			}
+			encoded, err := json.Marshal(payload)
+			if err != nil {
+				return
+			}
+			raw = append(encoded, '\n')
+		}
+	}
 	if _, err := s.childStdin.Write(raw); err != nil {
 		s.terminate()
 		return
@@ -248,6 +301,12 @@ func (s *playwrightProxyState) handleResponseLine(raw []byte) {
 			continue
 		}
 		delete(s.pending, id)
+		if tool, ok := s.artifactCalls[id]; ok {
+			delete(s.artifactCalls, id)
+			if s.artifactResponse(msg, tool) {
+				modified = true
+			}
+		}
 		if _, isTool := s.toolIDs[id]; isTool {
 			delete(s.toolIDs, id)
 			if s.initialized {
@@ -261,6 +320,15 @@ func (s *playwrightProxyState) handleResponseLine(raw []byte) {
 		resMap, ok := msg["result"].(map[string]any)
 		if !ok {
 			continue
+		}
+		if s.opts.ArtifactDir != "" {
+			caps, _ := resMap["capabilities"].(map[string]any)
+			if caps == nil {
+				caps = map[string]any{}
+			}
+			caps["resources"] = map[string]any{}
+			resMap["capabilities"] = caps
+			modified = true
 		}
 		s.initialized = true
 		stopTimer(s.startupTimer)
@@ -276,6 +344,26 @@ func (s *playwrightProxyState) handleResponseLine(raw []byte) {
 		}
 	}
 
+	if s.initialized {
+		if len(s.pending) == 0 {
+			s.disarmRequest()
+		} else {
+			s.armRequest()
+		}
+	}
+	if len(s.responseBatches) > 0 {
+		forward := make([]map[string]any, 0, len(msgs))
+		for _, msg := range msgs {
+			if !s.collectBatchResponse(msg) {
+				forward = append(forward, msg)
+			}
+		}
+		if len(forward) == 0 {
+			return
+		}
+		msgs = forward
+		modified = true
+	}
 	outgoing := raw
 	if modified {
 		var payload any = msgs[0]
@@ -287,14 +375,6 @@ func (s *playwrightProxyState) handleResponseLine(raw []byte) {
 		}
 	}
 	_, _ = s.opts.Stdout.Write(outgoing)
-
-	if s.initialized {
-		if len(s.pending) == 0 {
-			s.disarmRequest()
-		} else {
-			s.armRequest()
-		}
-	}
 }
 
 func servePlaywrightStdioProxy(ctx context.Context, opts playwrightProxyOptions) int {

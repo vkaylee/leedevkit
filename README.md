@@ -176,6 +176,41 @@ LeeDevKit does not validate dotenv contents or account correctness before startu
 
 **Security scope:** this protects against accidentally copying plaintext credentials into ordinary tool calls and responses, not against a hostile agent, compromised application, or local user with access to the runtime. The MCP process receives every secret in the supplied file; provision only dedicated development/test accounts needed for that project. Read-only mounts prevent container writes, not reads. Upstream secret redaction is not a security boundary and does not guarantee coverage of images, traces, transformed values, or every output. Harness permissions remain authoritative; never use this feature to bypass denied credential access. Project operators own secret provisioning, rotation, account permissions, and approval of this residual risk; reassess when exposing the runtime to new clients or enabling additional tools. No keychain, credential creation, or persistent browser state is added.
 
+### Playwright artifacts
+
+The original failure crossed three filesystems: browser/container output, the host running the MCP launcher, and the agent/client workspace. The old launcher mounted `/tmp` as disposable tmpfs without an output export; the proxy preserved tool results unchanged. Installed Playwright MCP 0.0.84 additionally suppresses its image block whenever `filename` is provided, resolves relative filenames against client workspace rather than `outputDir`, and renders links relative to that workspace unless `filePaths=absolute`. Passing an allowed-root check therefore proves neither directory existence in the container nor agent readability. Verified in installed `playwright-core/lib/coreBundle.js`: screenshot capture/save/image registration at 70096–70105; path resolution at 67451–67484; link rendering at 67982–68024. Upstream version changes require rerunning the acceptance harness.
+
+`browser_take_screenshot` returns an original MCP image block even when `filename` is supplied. Images are not resized; PNG/JPEG metadata includes original pixel dimensions. WebP is preserved without dimension decoding. A client supporting MCP images can display the result directly. No base64 is placed in text.
+
+- Use a plain filename, for example `ảnh có dấu (desktop).png`, or omit it. LeeDevKit adds a random prefix to explicit filenames so repeated captures do not overwrite earlier evidence. Absolute paths, traversal, and subdirectories are rejected before capture; no source-tree output is used.
+- `structuredContent.artifacts` (also mirrored as JSON text for older clients) includes `id`, `uri`, `mimeType`, `name`, `size` in bytes, `captured`, `exported`, and `viewable`. `viewable` means an image block was delivered, not that the client rendered it. A failed export sets `isError` while preserving `captured: true`; retry the URI using `resources/read`.
+- Call MCP `resources/list` and `resources/read {"uri":"leedevkit-artifact://..."}` for original bytes, including after `browser_close`. Native upstream has no resources API; LeeDevKit supplies these standard MCP methods, not an arbitrary file-reading tool. Clients without image rendering must support MCP resource reads or use their own artifact viewer. A client supporting neither cannot view artifacts through this integration.
+- `launcherPath` is included only after the launcher reads exported bytes. It names the **launcher filesystem**, never a verified client/agent filesystem. Use `Read` only when that filesystem is shared with the agent; otherwise use MCP resources. Container paths and relative Markdown links are replaced by session URIs.
+- Output is bind-mounted per session beneath `${XDG_STATE_HOME:-$HOME/.local/state}/leedevkit/artifacts/playwright-*`, mode `0700`. The container engine must share this filesystem with the launcher; remote engines without an approved shared mount are unsupported. A remote MCP client does not need a shared filesystem. Managed output/image/path flags override conflicting extra arguments.
+- Files survive browser close, launcher exit, and container removal/restart. There is **no automatic cleanup or expiry**. Session URIs work only while their owning launcher session lives; reconnecting creates a different session and cannot read old session URIs. Operators own retention and must inspect and explicitly remove only completed session directories when no longer needed. Screenshots/logs/traces may contain sensitive application data; do not capture secrets.
+- Linked snapshots, logs, PDFs, traces, and videos use the same registry when their backend result links them. Only registered session files can be read. Resource reads are limited to regular files at most 32 MiB; symlinks and escapes are rejected. Unlinked files are not automatically exposed.
+
+Security boundary: the MCP client already controls browser actions; page text and tool output remain untrusted. The launcher registers only links returned by pending tools under its new, private session output root. URI lookup never accepts an arbitrary container or host path; filesystem reads use `os.Root`, reject symlinks/nonregular entries, and open nonblocking. A compromised browser/backend can still modify its own writable session outputs; this is not an immutable forensic archive. Project operators own that residual risk and retention, and must reassess before exposing the launcher to untrusted clients. Existing sandbox/permission controls remain authoritative; no allowed roots are widened.
+
+Real-container acceptance check (requires built image and a local container engine; no application stack or DB):
+
+```bash
+scripts/build-local.sh
+python3 -I scripts/tests/playwright_artifacts_e2e.py "$PWD/leedevkit"
+```
+
+This checks viewport/full-page/element/native-image capture, PNG CRC and pixel decompression, identical resource bytes after browser close, and persisted bytes after launcher/container exit. It reports client UI rendering separately as `BLOCKED`; a JSON response or container-local file alone is not proof of rendering. Pass `--baseline` after the launcher path to measure an older launcher (uses its container output namespace, does not claim artifact delivery).
+
+Opt-in real-client vision check (billed model call, explicit approval required before running):
+
+```bash
+python3 -I scripts/tests/playwright_client_image_probe.py "$PWD/leedevkit"
+```
+
+The probe uses the client's configured model with a $1 cap, `permission-mode=dontAsk`, no built-in tools, and only screenshot/close MCP permissions. A fixture adapter draws an unpredictable six-character code into canvas pixels before forwarding the real screenshot tool call; the code is not present in the prompt or tool text. The client must read it from the returned image. No source, application data, or browser credentials are sent. This verifies vision ingestion by the print client, not interactive UI rendering. On 2026-12-04, Claude Code 2.1.336 passed with one screenshot call, zero Bash/Read calls, one original 640×240 PNG image block, and a correct visual code; reported cost was $0.06119. No persistent permission settings were changed.
+
+Measured on a 320×200 disposable fixture: explicit-filename viewport payload increased from 416 bytes without image to 5,446 bytes with the original 2,910-byte PNG and metadata; native-image payload increased from 4,355 to 5,326 bytes (same image bytes). Viewport call measured 15.0 ms before / 12.4 ms after; native-image 34.7 / 34.9 ms. These single samples establish payload cost, not a latency guarantee. Native image blocks are reused without a second encode; filename-only results require one file read and one base64 encode. No preview or new dependency is introduced.
+
 ## Migrating existing projects
 
 1. Back up uncommitted and untracked project data, including `.leedevkit/skills.d/`, `.venv`, wrappers, custom rules and `leedevkit.lock`. Record the current working tree and executable version.

@@ -283,6 +283,7 @@ func TestRunPlaywrightMCPHelpAndCLIDispatch(t *testing.T) {
 }
 
 func TestRunPlaywrightMCPMissingImageAndBuildOnly(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	root := t.TempDir()
 	dockerfileDir := filepath.Join(root, "container", "playwright-mcp")
 	if err := os.MkdirAll(dockerfileDir, 0o755); err != nil {

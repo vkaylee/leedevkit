@@ -81,6 +81,8 @@ type playwrightRuntimeConfig struct {
 	NetworkDerived     bool
 	Image              string
 	Instructions       string
+	ArtifactDir        string
+	ArtifactNamespace  string
 	SecretsFile        string
 	StartupTimeout     time.Duration
 	RequestTimeout     time.Duration
@@ -486,6 +488,9 @@ func buildPlaywrightContainerArgs(cli []string, containerName string, cfg playwr
 	if cfg.SecretsFile != "" {
 		args = append(args, "--mount", "type=bind,source="+cfg.SecretsFile+",target=/run/secrets/playwright.env,readonly")
 	}
+	if cfg.ArtifactDir != "" {
+		args = append(args, "--mount", "type=bind,source="+cfg.ArtifactDir+",target="+cfg.ArtifactNamespace)
+	}
 	args = append(args,
 		cfg.Image,
 		"--headless",
@@ -506,6 +511,9 @@ func buildPlaywrightContainerArgs(cli []string, containerName string, cfg playwr
 	args = append(args, cfg.ExtraArgs...)
 	if cfg.SecretsFile != "" {
 		args = append(args, "--secrets=/run/secrets/playwright.env")
+	}
+	if cfg.ArtifactDir != "" {
+		args = append(args, "--output-dir="+cfg.ArtifactNamespace, "--file-paths=absolute", "--image-responses=allow")
 	}
 	return args
 }
@@ -624,6 +632,13 @@ func runPlaywrightMCPWithRunner(args []string, stdin io.Reader, stdout, stderr i
 		}
 	}
 	containerName := newPlaywrightContainerName()
+	rtCfg.ArtifactDir, err = newPlaywrightArtifactDir()
+	if err != nil {
+		fmt.Fprintf(stderr, "prepare Playwright session artifacts: %v\n", err)
+		return 1
+	}
+	rtCfg.ArtifactNamespace = "/tmp/" + filepath.Base(rtCfg.ArtifactDir)
+	rtCfg.Instructions += " Screenshot results include original MCP image blocks and session artifact URIs. Use resources/read for original bytes after browser_close; container paths are not agent paths. Only flat filenames are supported. Artifacts persist in launcher state until operator cleanup; no automatic deletion. Local paths describe the launcher filesystem only; remote clients should use MCP resources."
 	runArgs := buildPlaywrightContainerArgs(cli, containerName, rtCfg)
 	cleanup := func() {
 		rmArgs := append(append([]string{}, cli...), "rm", "-f", containerName)
@@ -642,6 +657,8 @@ func runPlaywrightMCPWithRunner(args []string, stdin io.Reader, stdout, stderr i
 		Stdout:             stdout,
 		Stderr:             stderr,
 		Instructions:       rtCfg.Instructions,
+		ArtifactDir:        rtCfg.ArtifactDir,
+		ArtifactNamespace:  rtCfg.ArtifactNamespace,
 		StartupTimeout:     rtCfg.StartupTimeout,
 		RequestTimeout:     rtCfg.RequestTimeout,
 		SessionIdleTimeout: rtCfg.SessionIdleTimeout,
