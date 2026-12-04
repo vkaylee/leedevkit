@@ -4,6 +4,22 @@ All notable changes to LeeDevKit are recorded here. This changelog follows the K
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-04
+
+### Added
+- Session-scoped Playwright artifact export and standard MCP `resources/list` / `resources/read` for registered screenshots and linked browser artifacts. Results include artifact ID/URI, MIME type, filename, byte size, capture/export/image-delivery status, and a verified launcher-filesystem path rather than claiming container paths are agent-readable.
+- Regression coverage for mapping, Unicode/space filenames, rejected nested/traversal paths, symlinks, permission denial, export retry, concurrent sessions, FIFO rejection, and resource idle refresh. Opt-in real-container and real-client vision probes verify original image bytes, reads after browser close, retention after launcher exit, and AI image ingestion with bypass disabled.
+
+### Fixed
+- Return original MCP image content when screenshot `filename` suppresses the upstream image block. Preserve existing image blocks without another encode, and replace container-only artifact links with session URIs.
+- Resolve explicit filenames inside launcher-managed output, assign random prefixes to avoid overwriting earlier captures, and report capture success separately from export failure. No allowed roots are widened.
+- Preserve exact JSON numeric IDs/arguments and aggregate local plus upstream responses into one JSON-RPC batch, maintaining existing protocol compatibility while intercepting artifact requests.
+
+### Operations
+- Reconnect Playwright MCP after upgrading. Supply a plain filename or omit it; absolute paths and subdirectories now fail early instead of relying on container workspace resolution. Managed output/path/image flags take precedence over conflicting extra arguments. No application or database migration is required.
+- Artifacts persist outside source trees under `${XDG_STATE_HOME:-$HOME/.local/state}/leedevkit/artifacts/playwright-*` until operator cleanup; session URIs are valid only in their owning live launcher session. Resource reads require regular, nonsymlink files no larger than 32 MiB. The container engine must share the output filesystem with the launcher; remote MCP clients can use resources without sharing filesystems, but remote engines without a shared mount are unsupported.
+- Verified Linux amd64 real-container viewport/full-page/element capture and Claude Code 2.1.336 vision ingestion with `dontAsk`, bypass disabled, and no agent Bash/Read access. Interactive client UI rendering, native macOS/arm64, and remote/rootless engines are not verified. WebP bytes are preserved without dimension decoding. To roll back, run `leedevkit update v0.21.0` and reconnect MCP; retained artifacts are not deleted, but the older launcher has no resource-export support. Operators must review sensitive artifacts before explicit cleanup.
+
 ## [0.21.0] - 2026-12-04
 
 ### Added
